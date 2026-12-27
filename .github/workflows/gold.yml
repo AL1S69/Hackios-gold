@@ -1,13 +1,8 @@
-name: Gold · XNU 8796.121.2
+name: Gold 路 XNU 8796.121.2
 on:
   push:
   pull_request:
   workflow_dispatch:
-    inputs:
-      kernel:
-        description: Build GOLD50 kernel on a trusted Linux runner with private inputs
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
@@ -25,28 +20,3 @@ jobs:
           python3 -m py_compile tools/check.py tools/pack_xaga.py sd/make_deploy.py
       - name: Assemble pinned Apple XNU and Gold overlay
         run: bash tools/kernel.sh --assemble
-  kernel:
-    needs: verify
-    if: github.event_name == 'workflow_dispatch' && inputs.kernel && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux, x64, gold-xnu]
-    environment: gold-build
-    timeout-minutes: 240
-    env:
-      GOLD_INPUTS: /opt/gold/inputs
-      GOLD_DEPS_TAR: /opt/gold/deps.tar
-      JOBS: '2'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Build current Gold ARM64 DEVELOPMENT kernel
-        run: bash tools/kernel.sh
-      - name: Verify output and publish checksum only
-        run: |
-          python3 tools/check.py out/kernel
-          cat out/kernel.sha256 >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: gold50-kernel-checksum
-          path: out/kernel.sha256
-          if-no-files-found: error

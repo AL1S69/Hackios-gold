@@ -29,6 +29,9 @@ source)
  cd xnu-deps
  for h in loader.h nlist.h fat.h;do cp "$XNU_SRC/EXTERNAL_HEADERS/mach-o/$h" hostinc/mach-o/;done
  ln -sf xnu-clang host/bin/xnu-clang++
+ # xcrun only searches host/bin and /usr/bin, not Ubuntu's LLVM prefix.
+ test -x "$XNU_CLANG_DIR/dsymutil"
+ ln -sf "$XNU_CLANG_DIR/dsymutil" host/bin/dsymutil
  for t in nm strip lipo;do ln -sf "$XNU_CLANG_DIR/llvm-$t" host/bin/$t;done
  ln -sf /usr/bin/tcsh host/bin/csh;ln -sf /usr/bin/tcsh host/bin/tcsh
  fetch AvailabilityVersions apple-oss-distributions/AvailabilityVersions 5d9baee345b3bc72b26c71adc65f94f2d5e9ced2
