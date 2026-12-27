@@ -35,7 +35,11 @@ python3 tools/check.py out/kernel out/GOLD50-pack.img
 
 ## GitHub Actions
 
-`.github/workflows/gold.yml` 的 `verify` 在 push、PR 和手动触发时运行纯主机测试、装配固定源码。`kernel` 只允许 main 上手动选择 kernel，运行在标签为 `self-hosted, linux, x64, gold-xnu` 的隔离 runner。配置 `gold-build` 受保护环境和审批，检查 main 内容，勿将该 runner 暴露给不受信任的 PR；推荐一次性 VM。预置 `/opt/gold/deps.tar` 与 `/opt/gold/inputs/bsd/dev/` 的私有头，系统工具同上。构建真实内核，默认只上传校验值，不公开含私有固件的内核。没有 runner 时不要勾选 kernel。尚未推送或执行远端 Actions。
+`.github/workflows/gold.yml` 的 `verify` 在 push、PR 和手动触发时运行纯主机测试、装配固定源码。`kernel` 只允许 main 上手动选择 kernel，运行在标签为 `self-hosted, linux, x64, gold-xnu` 的隔离 runner。配置 `gold-build` 受保护环境和审批，检查 main 内容，勿将该 runner 暴露给不受信任的 PR；推荐一次性 VM。预置 `/opt/gold/deps.tar` 与 `/opt/gold/inputs/bsd/dev/` 的私有头，系统工具同上。构建真实内核，默认只上传校验值，不公开含私有固件的内核。没有 runner 时不要勾选 kernel。
+
+### 独立 XNU 工作流
+
+进入 [Build XNU · Gold ARM64](https://github.com/AL1S69/Hackios-gold/actions/workflows/build-xnu.yml) → Run workflow → `main`，并行数选 1/2/4/8（默认 2）。先在 GitHub 托管机运行回归测试，再由以上 `gold-xnu` 自托管机执行 `bash tools/kernel.sh`，不是只装配源码。没有在线匹配的 runner 时会排队。成功后，完整内核保留在 runner 的 `~/gold-xnu-builds/` 对应运行子目录，具体路径见日志；定期自行清理，临时 VM 销毁前请先取回。Actions 默认保留校验值与构建信息 14 天。仅私有仓库可选 `upload_kernel`，保留 1 天；公开仓库必须取消勾选。此任务不打包 boot、不刷机。
 
 ## 回归规则
 
