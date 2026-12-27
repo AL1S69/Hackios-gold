@@ -1,4 +1,8 @@
-# HakiOS · Gold
+# Hackios-gold
+
+Redmi Note13 5G的IOS构建库
+
+## HakiOS · Gold
 
 Redmi Note 13 5G（`gold` / MT6833 / Mali-G57 MC2）上的 XNU 8796.121.2 + iOS 16.5（20F66）移植研究。**GOLD50 是待实测的开发快照，不是日用 ROM。** 仅针对测试机 2312DRAABC 的硬件与特定 SD 布局，不能按营销名称推定兼容。
 
