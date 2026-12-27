@@ -1,0 +1,17 @@
+--- 
++++ 
+@@ -50,6 +50,7 @@
+ #include "pan_public.h"
+ #include "pan_resource.h"
+ #include "pan_screen.h"
++#include "quad.h"
+ #include "pan_shader.h"
+ #include "pan_texture.h"
+ #include "pan_util.h"
+@@ -1005,5 +1006,6 @@
+       unreachable("Unhandled architecture major");
+ #endif
+ 
++   if(dev->arch==9 && getenv("GOLD25_TRACE"))gold_screen=&screen->base;
+    return &screen->base;
+ }

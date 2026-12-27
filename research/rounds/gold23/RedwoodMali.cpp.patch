@@ -1,0 +1,105 @@
+--- 
++++ 
+@@ -27,6 +27,27 @@
+ #include <IOKit/IOSubMemoryDescriptor.h>
+ #include <mach/vm_param.h>
+ #include <sys/systm.h>
++#include <kern/task.h>
++#include <sys/proc.h>
++#include <sys/vnode.h>
++#include <sys/kauth.h>
++extern "C" void redwood_host_keep_add(const char *, ...) __printflike(1,2);
++extern "C" bool gold23_triangle_ok(void);
++extern "C" unsigned int gold23_gate;
++extern "C" unsigned int gold23_retired;
++/* Like ios4zircon: check executable vnode, uid and launchd parent, not a process name. */
++static int goldRole(void) {
++    proc_t p=proc_self(); if(!p)return 0;
++    int uid=kauth_cred_getuid(kauth_cred_get());
++    int role=uid==0?1:(uid==501 && proc_ppid(p)==1?2:0);
++    vnode_t exe=role?proc_getexecutablevnode(p):nullptr;proc_rele(p);
++    if(!exe)return 0;
++    vnode_t ref=nullptr; bool match=false;
++    if(!vnode_lookup(role==1?"/redwood/bin/gl_test":"/usr/libexec/backboardd",0,&ref,vfs_context_kernel())) {
++        match=exe==ref;vnode_put(ref);
++    }
++    vnode_put(exe);return match?role:0;
++}
+ 
+ #include "MiniIOSurface.h"
+ 
+@@ -207,6 +228,7 @@
+ {
+ 	OSDeclareDefaultStructors(RedwoodMaliUserClient);
+ 
++	uint64_t fOwner; int fRole;
+ 	struct mali_buffer *    fBuffers;               /* handle n is fBuffers[n - 1] */
+ 	uint32_t                fNextBuffer;
+ 	uint32_t                fSubmits, fFailed, fRequests;
+@@ -231,7 +253,10 @@
+ bool
+ RedwoodMaliUserClient::start(IOService * provider)
+ {
+-	if (!redwood_mali_ready() || !IOUserClient::start(provider)) {
++	fRole=goldRole();fOwner=get_task_uniqueid(current_task());
++    if (!fOwner || !fRole || (fRole==2 && gold23_gate!=1) || (fRole==1 && gold23_gate!=0))return false;
++    redwood_host_keep_add("G23 client role=%d",fRole);
++    if (!redwood_mali_ready() || !IOUserClient::start(provider)) {
+ 		IOLog("RedwoodMali: a client could not be started\n");
+ 		return false;
+ 	}
+@@ -353,7 +378,8 @@
+ IOReturn
+ RedwoodMaliUserClient::surfaceBuffer(struct redwood_surface * request)
+ {
+-	MiniIOSurface * s = MiniIOSurfaceCopy(request->surface);
++	if(fRole!=2)return kIOReturnNotPermitted;
++    MiniIOSurface * s = MiniIOSurfaceCopy(request->surface);
+ 	struct mali_buffer * b = NULL;
+ 	IOMemoryDescriptor * memory;
+ 	uint64_t size;
+@@ -365,7 +391,13 @@
+ 		MiniIOSurfaceDrop(s);
+ 		return kIOReturnUnsupported;
+ 	}
+-	size = round_page_64(s->info.allocSize);
++	if (!s->memory || !s->info.width || !s->info.height || !s->info.bytesPerRow || s->info.allocSize>MALI_BUFFER_MAX ||
++        s->info.offset>=s->info.allocSize || s->info.planeCount ||
++        (uint64_t)s->info.height*s->info.bytesPerRow>s->info.allocSize-s->info.offset ||
++        round_page_64(s->info.allocSize)+PAGE_SIZE>s->memory->getLength()) {
++        MiniIOSurfaceDrop(s);return kIOReturnUnsupported;
++    }
++    size = round_page_64(s->info.allocSize);
+ 	memory = IOSubMemoryDescriptor::withSubRange(s->memory, PAGE_SIZE, size, kIODirectionInOut);
+ 	if (memory == NULL || size == 0 || size > MALI_BUFFER_MAX) {
+ 		OSSafeReleaseNULL(memory);
+@@ -420,7 +452,12 @@
+ 		}
+ 	}
+ 	IOLockUnlock(gMaliLock);
+-	if (fSubmits != 0) {
++	if(fRole==1 && gold23_gate==0) {
++        
++        gold23_gate=(fSubmits && gold23_retired==3 && !fFailed && gold23_triangle_ok())?1:2;
++        redwood_host_keep_add("G23 triangle closed gate=%u slots=%u",gold23_gate,gold23_retired);
++    }
++    if (fSubmits != 0) {
+ 		IOLog("RedwoodMali: a client goes after %u job chains, %u of them unfinished\n", fSubmits, fFailed);
+ 	}
+ 	terminate();
+@@ -440,6 +477,7 @@
+ IOReturn
+ RedwoodMaliUserClient::clientMemoryForType(UInt32 type, IOOptionBits * options, IOMemoryDescriptor ** memory)
+ {
++    if(fOwner!=get_task_uniqueid(current_task()))return kIOReturnNotPermitted;
+ 	struct mali_buffer * b;
+ 	IOReturn ret = kIOReturnBadArgument;
+ 
+@@ -459,6 +497,7 @@
+ RedwoodMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments * args,
+     IOExternalMethodDispatch * dispatch, OSObject * target, void * reference)
+ {
++    if(fOwner!=get_task_uniqueid(current_task()))return kIOReturnNotPermitted;
+ 	union {
+ 		struct drm_gem_close close;
+ 		struct drm_panfrost_submit submit;

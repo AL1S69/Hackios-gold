@@ -1,0 +1,11 @@
+--- 
++++ 
+@@ -278,7 +278,7 @@
+     }
+     if(stage!=6)return 1;
+     unsetenv("LIBGL_ALWAYS_SOFTWARE");unsetenv("GALLIUM_DRIVER");setenv("OSMESA_SOFTWARE","0",1);
+-    setenv("PAN_MESA_DEBUG","linear,noafbc,nocrc",1);
++    setenv("PAN_MESA_DEBUG","linear,nocache,noafbc,nocrc",1);
+     setenv("GOLD25_TRACE","1",1);
+     context = OSMesaCreateContextAttribs(attributes, NULL);
+ 	if (context == NULL || !OSMesaMakeCurrent(context, window, GL_UNSIGNED_BYTE, 16, 16)) {

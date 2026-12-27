@@ -1,0 +1,226 @@
+--- /home/builder/hakios/gold-hakios/gold10.JEAiSOj6/mtkloader.c	2026-12-19 21:27:50.101291446 +0800
++++ mtkloader.c	2026-12-19 22:42:58.317595283 +0800
+@@ -1847,7 +1847,7 @@
+ 	dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	fbc.base = 0;
+ 	marker_set(MARK_DONE);
+-	dbg_puts("\nGOLD10 watcher 540s: ");
++	dbg_puts("\nGOLD11 watcher 540s: ");
+ 	if (gold_entered && xsyms.log && xsyms.log_len) {
+ 		dbg_puts("XNU head + recent ring\n");
+ 		const volatile char *log = (const volatile char *)kva_to_pa(xsyms.log);
+@@ -1867,7 +1867,7 @@
+ 		plog_flush();
+ 		save_host_keep(&xsyms);
+ 	} else dbg_puts("preload/setup stalled or no XNU log symbols\n");
+-	dbg_puts("GOLD10 reset\n");
++	dbg_puts("GOLD11 reset\n");
+ 	plog_flush();
+ 	reset_board();
+ }
+@@ -2088,7 +2088,26 @@
+ #define SD_SYS_BYTES    2527547392ULL
+ #define SD_READ_BLOCKS  256u            /* 128 KiB per command */
+ 
+-static int sd_inited_once;
++/* Re-identify after any ambiguous ACMD6 or a transfer failure, never
++ * assume the card and host switched together. Only retry once. */
++static int gold_narrow(void)
++{
++    out("GOLD11 SD reidentify 1-bit\n");
++    sd_wr(SDC_CFG, sd_rd(SDC_CFG) & ~SDC_CFG_BUSWIDTH);
++    sd_reset_hw();
++    sd_fifo_clr();
++    return sd_init() && !(sd_rd(SDC_CFG) & SDC_CFG_BUSWIDTH);
++}
++
++static int gold_wide(void)
++{
++    uint32_t r = 0;
++    if (sd_start_command(SD_APP_CMD, sdh.rca << 16, RSP_R1, 0, 0, &r) ||
++        (r & 0xfdffe008u) || !(r & (1u << 5))) return 0;
++    if (sd_start_command(6, 2, RSP_R1, 0, 0, &r) || (r & 0xfdffe008u)) return 0;
++    sd_wr(SDC_CFG, (sd_rd(SDC_CFG) & ~SDC_CFG_BUSWIDTH) | (1u << 16));
++    return (sd_rd(SDC_CFG) & SDC_CFG_BUSWIDTH) == (1u << 16);
++}
+ 
+ static uint64_t load_system_from_sd(void)
+ {
+@@ -2117,7 +2136,19 @@
+ 		out("sd: no card to read\n");
+ 		return 0;
+ 	}
+-	sd_inited_once = 1;
++	/* Same 4 KiB at both widths. The reference is in the md0 window,
++	 * overwritten by the first full chunk, not on the loader stack. */
++	uint32_t *ref = (uint32_t *)(uintptr_t)SYSTEM_PA;
++	uint32_t *probe = ref + 1024;
++	if (!sdh.block_addressed || (sdh.capacity_sectors &&
++	    sdh.capacity_sectors < SD_SYS_LBA + SD_SYS_BYTES / 512) ||
++	    !sd_read(SD_SYS_LBA, 8, ref) || ref[8] != 0x4253584e || ref[9] != 4096) {
++		out("GOLD11 SD 1-bit reference/header failed\n"); return 0;
++	}
++	int wide = gold_wide() && sd_read(SD_SYS_LBA, 8, probe);
++	for (unsigned i=0; wide && i<1024; i++) if (ref[i] != probe[i]) wide=0;
++	if (wide) out("GOLD11 SD 4-bit reference matched\n");
++	else if (!gold_narrow()) return 0;
+ 
+ 	out("sd: reading ");
+ 	out_dec((uint32_t)(SD_SYS_BYTES / 1024 / 1024));
+@@ -2142,6 +2173,10 @@
+ 		}
+ 		if (!sd_read(SD_SYS_LBA + done / 512, blocks,
+ 		    (void *)(uintptr_t)(SYSTEM_PA + done))) {
++			if (wide && gold_elapsed() < 510 && gold_narrow()) {
++				wide = 0;
++				continue; /* retry the same offset */
++			}
+ 			out("sd: read failed at ");
+ 			out_dec((uint32_t)(done / 1024 / 1024));
+ 			out(" MB (stage: ");
+@@ -2150,7 +2185,7 @@
+ 			return 0;
+ 		}
+ 		if (!done && (rd32(SYSTEM_PA + 32) != 0x4253584e || rd32(SYSTEM_PA + 36) != 4096)) {
+-			out("GOLD10 bad SD APFS header\n"); return 0;
++			out("GOLD11 bad SD APFS header\n"); return 0;
+ 		}
+ 		done += (uint64_t)blocks * 512;
+ 		if ((done & ((64ull << 20) - 1)) == 0) {
+@@ -2330,17 +2365,17 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD10 SD->RAM: return target 510s, watcher 540s including preload\n");
++	out("GOLD11 SD->RAM: return target 510s, watcher 540s including preload\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();
+ 	if (!watcher_started || pi.ufs || rd_pa + rd_size > SYSTEM_PA) {
+-		out("GOLD10 unsafe setup or watcher unavailable; abort\n");
++		out("GOLD11 unsafe setup or watcher unavailable; abort\n");
+ 		plog_flush(); reset_board();
+ 	}
+ 	uint64_t sys_size = load_system_from_sd();
+ 	if (!sys_size || gold_elapsed() >= 510) {
+-		out("GOLD10 SD preload failed or timed out; not booting small root\n");
++		out("GOLD11 SD preload failed or timed out; not booting small root\n");
+ 		plog_flush(); reset_board();
+ 	}
+ 	uint64_t sys_pa = sys_size ? SYSTEM_PA : 0;
+@@ -2461,13 +2496,13 @@
+ 	__asm__ volatile("dsb sy");
+ 	/* Last three characters are the build-time decimal placeholder 510. */
+ 	uint64_t elapsed = gold_elapsed();
+-	if (elapsed >= 510) { out("GOLD10 setup timeout\n"); plog_flush(); reset_board(); }
++	if (elapsed >= 510) { out("GOLD11 setup timeout\n"); plog_flush(); reset_board(); }
+ 	unsigned left = 510 - (unsigned)elapsed;
+ 	char *digits = ba->commandLine + sizeof(XNU_BOOT_ARGS) - 4;
+ 	if (left >= 100) *digits++ = '0' + left / 100;
+ 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+ 	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD10 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
++	out("GOLD11 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+ 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	plog_flush();
+ 	out("Jumping to XNU...\n");
+--- /home/builder/hakios/gold-hakios/gold10.JEAiSOj6/sd.h	2026-12-13 01:35:10.686091821 +0800
++++ sd.h	2026-12-19 22:42:58.326540585 +0800
+@@ -354,46 +354,25 @@
+ 
+ static int sd_pio_read(uint8_t *ptr, uint32_t size)
+ {
+-	uint32_t status, chksz, spins = 0;
+-
+-	while (1) {
+-		if (++spins > 50000000u) {
+-			sd_err = "data stalled";
+-			return -4;
+-		}
+-
+-		status = sd_rd(MSDC_INT);
+-		sd_wr(MSDC_INT, status);
+-		status &= DATA_INTS_MASK;
+-
+-		if (status & MSDC_INT_DATCRCERR) {
+-			sd_err = "data CRC";
+-			return -1;
+-		}
+-		if (status & MSDC_INT_DATTMO) {
+-			sd_err = "data timeout";
+-			return -2;
+-		}
+-
+-		chksz = size < SD_FIFO_SIZE ? size : SD_FIFO_SIZE;
+-		if ((sd_rd(MSDC_FIFOCS) & MSDC_FIFOCS_RXCNT) >= chksz) {
+-			volatile uint32_t *out = (volatile uint32_t *)ptr;
+-
+-			for (uint32_t i = 0; i < chksz / 4; i++) {
+-				out[i] = sd_rd(MSDC_RXDATA);
+-			}
+-			ptr += chksz;
+-			size -= chksz;
+-		}
+-
+-		if (status & MSDC_INT_XFER_COMPL) {
+-			if (size) {
+-				sd_err = "short transfer";
+-				return -3;
+-			}
+-			return 0;
+-		}
+-	}
++    uint32_t left = size / 4, complete = 0, idle = 0;
++    volatile uint32_t *dest = (volatile uint32_t *)ptr;
++    if (!size || (size & 3)) return -1;
++    for (;;) {
++        uint32_t events = sd_rd(MSDC_INT) & DATA_INTS_MASK;
++        if (events) sd_wr(MSDC_INT, events);
++        if (events & (MSDC_INT_DATCRCERR | MSDC_INT_DATTMO)) {
++            sd_err = "CRC or timeout"; return -1;
++        }
++        complete |= events & MSDC_INT_XFER_COMPL;
++        if (left && (sd_rd(MSDC_FIFOCS) & MSDC_FIFOCS_RXCNT) >= SD_FIFO_SIZE) {
++            unsigned words = left < 32 ? left : 32;
++            for (unsigned i=0; i<words; i++) *dest++ = sd_rd(MSDC_RXDATA);
++            left -= words; idle = 0;
++        } else if (++idle > 2000000u) {
++            sd_err = "FIFO/completion stalled"; return -1;
++        }
++        if (complete && !left) return 0;
++    }
+ }
+ 
+ /* U-Boot msdc_init_hw(): MMC/SD mode, PIO, reset, interrupts, the patch bits it writes, SDIO
+@@ -419,7 +398,7 @@
+ 	sd_wr(MSDC_PATCH_BIT0, 0x403c0046u);
+ 	sd_wr(MSDC_PATCH_BIT1, 0xffff4089u);
+ 
+-	sd_wr(SDC_CFG, sd_rd(SDC_CFG) | SDC_CFG_SDIO);
++	sd_wr(SDC_CFG, (sd_rd(SDC_CFG) & ~SDC_CFG_BUSWIDTH) | SDC_CFG_SDIO);
+ 	sd_wr(SDC_CFG, sd_rd(SDC_CFG) & ~SDC_CFG_SDIOIDE);
+ 	sd_set_timeout();
+ }
+@@ -608,12 +587,13 @@
+ 	}
+ 
+ 	if (sd_pio_read((uint8_t *)dst, blocks * 512)) {
++		if (blocks > 1) (void)sd_start_command(MMC_STOP_TRANSMISSION, 0, RSP_R1B, 0, 0, NULL);
+ 		return 0;
+ 	}
+ 
+ 	/* multi-block reads end with an explicit CMD12, as U-Boot's core does */
+ 	if (blocks > 1) {
+-		sd_start_command(MMC_STOP_TRANSMISSION, 0, RSP_R1B, 0, 0, NULL);
++		if (sd_start_command(MMC_STOP_TRANSMISSION, 0, RSP_R1B, 0, 0, NULL)) { sd_err="CMD12"; return 0; }
+ 	}
+ 	for (i = 0; i < 1000000; i++) {
+ 		status = sd_rd(SDC_STS);
+@@ -621,6 +601,7 @@
+ 			break;
+ 		}
+ 	}
++	if (i == 1000000) { sd_err="busy"; return 0; }
+ 	return 1;
+ }
+ 

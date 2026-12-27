@@ -1,0 +1,129 @@
+--- /home/builder/hakios/gold-hakios/gold11.EhnKakzd/mtkloader.c	2026-12-19 22:42:58.317595283 +0800
++++ mtkloader.c	2026-12-19 23:38:34.056496895 +0800
+@@ -265,7 +265,7 @@
+ static volatile uint64_t gold_entered __attribute__((aligned(64)));
+ static void plog_flush(void);
+ static uint64_t gold_elapsed(void) { return (dbg_ticks() - gold_start) / dbg_freq(); }
+-_Static_assert(XNU_CORES == 7 && XNU_WATCH_SECONDS == 540 && !XNU_WDT_SECONDS && !XNU_ROOT_SD && !XNU_ROOT_EMMC, "gold diagnostic configuration");
++_Static_assert(XNU_CORES == 7 && XNU_WATCH_SECONDS == 870 && !XNU_WDT_SECONDS && !XNU_ROOT_SD && !XNU_ROOT_EMMC, "gold diagnostic configuration");
+ static volatile uint64_t xnu_back __attribute__((aligned(64))); /* set by xnu_returned() */
+ 
+ struct dt_writer {
+@@ -1841,13 +1841,13 @@
+ 	dcache_clean_range((uint64_t)&xnu_back, 8);
+ 	if (xnu_back) {
+ 		/* Never race a normal return's ramoops writer. Give it time to finish. */
+-		while (gold_elapsed() < 555) dbg_delay_ms(100);
++		while (gold_elapsed() < 885) dbg_delay_ms(100);
+ 		reset_board();
+ 	}
+ 	dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	fbc.base = 0;
+ 	marker_set(MARK_DONE);
+-	dbg_puts("\nGOLD11 watcher 540s: ");
++	dbg_puts("\nGOLD12 watcher 870s: ");
+ 	if (gold_entered && xsyms.log && xsyms.log_len) {
+ 		dbg_puts("XNU head + recent ring\n");
+ 		const volatile char *log = (const volatile char *)kva_to_pa(xsyms.log);
+@@ -1867,7 +1867,7 @@
+ 		plog_flush();
+ 		save_host_keep(&xsyms);
+ 	} else dbg_puts("preload/setup stalled or no XNU log symbols\n");
+-	dbg_puts("GOLD11 reset\n");
++	dbg_puts("GOLD12 reset\n");
+ 	plog_flush();
+ 	reset_board();
+ }
+@@ -2092,7 +2092,7 @@
+  * assume the card and host switched together. Only retry once. */
+ static int gold_narrow(void)
+ {
+-    out("GOLD11 SD reidentify 1-bit\n");
++    out("GOLD12 SD reidentify 1-bit\n");
+     sd_wr(SDC_CFG, sd_rd(SDC_CFG) & ~SDC_CFG_BUSWIDTH);
+     sd_reset_hw();
+     sd_fifo_clr();
+@@ -2143,11 +2143,11 @@
+ 	if (!sdh.block_addressed || (sdh.capacity_sectors &&
+ 	    sdh.capacity_sectors < SD_SYS_LBA + SD_SYS_BYTES / 512) ||
+ 	    !sd_read(SD_SYS_LBA, 8, ref) || ref[8] != 0x4253584e || ref[9] != 4096) {
+-		out("GOLD11 SD 1-bit reference/header failed\n"); return 0;
++		out("GOLD12 SD 1-bit reference/header failed\n"); return 0;
+ 	}
+ 	int wide = gold_wide() && sd_read(SD_SYS_LBA, 8, probe);
+ 	for (unsigned i=0; wide && i<1024; i++) if (ref[i] != probe[i]) wide=0;
+-	if (wide) out("GOLD11 SD 4-bit reference matched\n");
++	if (wide) out("GOLD12 SD 4-bit reference matched\n");
+ 	else if (!gold_narrow()) return 0;
+ 
+ 	out("sd: reading ");
+@@ -2161,7 +2161,7 @@
+ 
+ 	t0 = dbg_ticks();
+ 	while (done < SD_SYS_BYTES) {
+-		if (gold_elapsed() >= 510) return 0;
++		if (gold_elapsed() >= 840) return 0;
+ 		uint64_t left = SD_SYS_BYTES - done;
+ 		uint32_t blocks = SD_READ_BLOCKS;
+ 
+@@ -2173,7 +2173,7 @@
+ 		}
+ 		if (!sd_read(SD_SYS_LBA + done / 512, blocks,
+ 		    (void *)(uintptr_t)(SYSTEM_PA + done))) {
+-			if (wide && gold_elapsed() < 510 && gold_narrow()) {
++			if (wide && gold_elapsed() < 840 && gold_narrow()) {
+ 				wide = 0;
+ 				continue; /* retry the same offset */
+ 			}
+@@ -2185,7 +2185,7 @@
+ 			return 0;
+ 		}
+ 		if (!done && (rd32(SYSTEM_PA + 32) != 0x4253584e || rd32(SYSTEM_PA + 36) != 4096)) {
+-			out("GOLD11 bad SD APFS header\n"); return 0;
++			out("GOLD12 bad SD APFS header\n"); return 0;
+ 		}
+ 		done += (uint64_t)blocks * 512;
+ 		if ((done & ((64ull << 20) - 1)) == 0) {
+@@ -2365,17 +2365,17 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD11 SD->RAM: return target 510s, watcher 540s including preload\n");
++	out("GOLD12 SD->RAM: return by 840s, watcher 870s including preload\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();
+ 	if (!watcher_started || pi.ufs || rd_pa + rd_size > SYSTEM_PA) {
+-		out("GOLD11 unsafe setup or watcher unavailable; abort\n");
++		out("GOLD12 unsafe setup or watcher unavailable; abort\n");
+ 		plog_flush(); reset_board();
+ 	}
+ 	uint64_t sys_size = load_system_from_sd();
+-	if (!sys_size || gold_elapsed() >= 510) {
+-		out("GOLD11 SD preload failed or timed out; not booting small root\n");
++	if (!sys_size || gold_elapsed() >= 840) {
++		out("GOLD12 SD preload failed or timed out; not booting small root\n");
+ 		plog_flush(); reset_board();
+ 	}
+ 	uint64_t sys_pa = sys_size ? SYSTEM_PA : 0;
+@@ -2494,15 +2494,16 @@
+ 		__asm__ volatile("dc cvac, %0" : : "r"(at));
+ 	}
+ 	__asm__ volatile("dsb sy");
+-	/* Last three characters are the build-time decimal placeholder 510. */
++	/* Last three characters are the build-time decimal placeholder 600. */
+ 	uint64_t elapsed = gold_elapsed();
+-	if (elapsed >= 510) { out("GOLD11 setup timeout\n"); plog_flush(); reset_board(); }
+-	unsigned left = 510 - (unsigned)elapsed;
++	if (elapsed >= 840) { out("GOLD12 setup timeout\n"); plog_flush(); reset_board(); }
++	unsigned left = 840 - (unsigned)elapsed;
++	if (left > 600) left = 600;
+ 	char *digits = ba->commandLine + sizeof(XNU_BOOT_ARGS) - 4;
+ 	if (left >= 100) *digits++ = '0' + left / 100;
+ 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+ 	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD11 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
++	out("GOLD12 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+ 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	plog_flush();
+ 	out("Jumping to XNU...\n");

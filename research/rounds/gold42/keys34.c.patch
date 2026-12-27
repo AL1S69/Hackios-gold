@@ -1,0 +1,36 @@
+--- 
++++ 
+@@ -27,15 +27,24 @@
+ static bool diag41;
+ 
+ static inline unsigned r41(vm_offset_t p,unsigned off){return *(volatile uint32_t *)(p+off);}
++static unsigned prevStatus42;
+ static void probe41(unsigned tick){
+     if(!diag41)return;
+     unsigned a=r41(spm41,0x16c),b=r41(spm41,0x170),both=a&b;
+     if(a==~0u || b==~0u){diag41=false;return;}
+     redwood_host_keep_add("G41 power t=%u status=%x/%x display=%u audio=%u wifi_bt=%u ctl=%x/%x",tick,a,b,(both>>21)&1,(both>>22)&1,(both>>1)&1,r41(spm41,0x358),r41(spm41,0x304));
++    unsigned status42=both&0x600002;
++    if(status42!=prevStatus42 || tick==24){
++        redwood_host_keep_add("G42 domains wifi_bt=%u conn_ctl=%x audio=%u disp=%u mismatch=%x",(both>>1)&1,r41(spm41,0x304),(both>>22)&1,(both>>21)&1,(a^b)&0x600002);
++        prevStatus42=status42;
++    }
+     if(dsi41 && (both&(1u<<21)) && (r41(spm41,0x354)&0x1f)==0xd){
+         unsigned mode=r41(dsi41,0x14)&3,act=r41(dsi41,0x2c)&65535;
+         unsigned fp=r41(dsi41,0x28)&65535,sa=r41(dsi41,0x20)&65535,bp=r41(dsi41,0x24)&65535;
+         unsigned nominal=mode && act==2400 && sa==4 && bp==8 ? (fp==2452?60:fp==828?90:fp==20?120:0):0;
++        unsigned confirm=r41(dsi41,0x28)&65535;
++        if(confirm!=fp)nominal=0;
++        redwood_host_keep_add("G42 N17 VFP=%u/%u table=%u target90=%s mode=%u",fp,confirm,nominal,nominal==90?"match":"unconfirmed",mode);
+         redwood_host_keep_add("G41 DSI mode=%u active=%u vsa=%u vbp=%u vfp=%u hfp_wc=%x table_hz=%u",mode,act,sa,bp,fp,r41(dsi41,0x58),nominal);
+     }else redwood_host_keep_add("G41 DSI not ready; read skipped");
+     unsigned clk=0,afe=0,adc=0,dac=0,rcv=0;
+@@ -167,7 +176,7 @@
+         if(gk)key34(&keys[2],REDWOOD_BUTTON_VOLUME_DOWN,!(*(volatile uint16_t*)(gk+4)&1));
+         if(!pm)continue;
+         if(count==0 || count==12 || count%1200==0)gold35_sample();
+-        if(count==24 || count==2400 || count==9600 || count==24000 || count==48000)probe41(count);
++        if(count==24 || count==2400 || count==9600 || count==16000 || count==24000 || count==36000 || count==48000)probe41(count);
+         count++;
+         if(!sample_pmic(0x2a,&top)||top==65535){
+             for(unsigned j=0;j<2;j++)if(keys[j].held)redwood_touch_post(REDWOOD_BUTTON_UP,j+1,0,0);

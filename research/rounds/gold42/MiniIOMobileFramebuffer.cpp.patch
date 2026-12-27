@@ -1,0 +1,111 @@
+--- 
++++ 
+@@ -276,6 +276,7 @@
+  * frame and drew it over, and the panel showed a frame from before or after its turn -- part of the
+  * screen flickering in every page swipe (fb_flicker=1, 24 October).
+  */
++static TUNABLE(uint32_t, gMailbox42, "gold_mailbox", 0);
+ static TUNABLE(uint32_t, gSwapInUse, "fb_inuse", 1);
+ static inline unsigned
+ swapQueue(void)
+@@ -381,6 +382,9 @@
+ 	uint8_t         fSwap[SWAP_QUEUE][SWAP_SIZE];   /* the swaps on their way to the panel (fb_queue), from fSwapFirst on */
+ 	MiniIOSurface * fSwapSurfaces[SWAP_QUEUE][SWAP_LAYERS]; /* ... their surfaces, held from SwapEnd on: their maker may let go of them */
+ 	unsigned        fSwapFirst, fSwapsWaiting;
++    uint64_t queued42[SWAP_QUEUE];
++    unsigned merged42,backlog42;
++    uint64_t wait42,max42;
+ 	/*
+ 	 * ... and not whenever the GPU happens to be done, but on a beat of the refresh rate
+ 	 * (boot-arg fb_beat=0: at once): frames then follow each other at an even pace whatever
+@@ -1657,7 +1661,8 @@
+ 			MiniIOSurfaceUse(fSwapSurfaces[slot][layer], 1);
+ 		}
+ 	}
+-	fSwapsWaiting++;
++	queued42[slot]=mach_absolute_time();
++    fSwapsWaiting++;
+ 	IOLockWakeup(fSwapLock, fSwap, true);
+ 	IOLockUnlock(fSwapLock);
+ }
+@@ -1668,10 +1673,27 @@
+ 	((IOMobileFramebuffer *) self)->presenter();
+ }
+ 
++/* GOLD42: coalesce only explicit, complete, equivalent single-plane swaps.
++ * No switching OVL addresses; this is a software mailbox, not physical page flip. */
++static bool full42(const uint8_t *p, MiniIOSurface *s){
++    if(!s || swapWord(p,SWAP_LAYERS_SET)!=1 || swapWord(p,SWAP_LAYERS_CLEARED)!=0 || !swapWord(p,SWAP_SURFACE(0)))return false;
++    for(unsigned i=1;i<SWAP_LAYERS;i++)if(swapWord(p,SWAP_SURFACE(i)))return false;
++    if(s->info.planeCount || s->info.bytesPerElement!=4 || s->info.width!=750 || s->info.height!=1624 || s->info.bytesPerRow<3000 || (uint64_t)s->info.bytesPerRow*1624>s->info.allocSize)return false;
++    for(unsigned k=0;k<2;k++){
++        unsigned o=k?SWAP_DEST(0):SWAP_SOURCE(0);
++        if(swapWord(p,o)||swapWord(p,o+4)||swapWord(p,o+8)!=750||swapWord(p,o+12)!=1624)return false;
++    }
++    return true;
++}
++static bool pair42(const uint8_t *a,MiniIOSurface *u,const uint8_t *b,MiniIOSurface *v){
++    return full42(a,u)&&full42(b,v)&&u!=v && u->info.pixelFormat==v->info.pixelFormat && swapWord(a,SWAP_ENABLED(0))==swapWord(b,SWAP_ENABLED(0));
++}
++
+ void
+ IOMobileFramebuffer::presenter(void)
+ {
+ 	static uint8_t swap[SWAP_SIZE];         /* (one thread) */
++    merged42=backlog42=0;wait42=max42=0;
+ 	MiniIOSurface * surfaces[SWAP_LAYERS];
+ 
+ 	for (;;) {
+@@ -1679,7 +1701,27 @@
+ 		while (fSwapsWaiting == 0) {
+ 			IOLockSleep(fSwapLock, fSwap, THREAD_UNINT);
+ 		}
+-		memcpy(swap, fSwap[fSwapFirst], SWAP_SIZE);
++		/* Only this thread consumes entries. Producers append, never mutate a queued entry.
++         * Keep both surfaces pinned while checking fences outside fSwapLock. */
++        if(fSwapsWaiting>1)backlog42++;
++        if(gMailbox42==1 && gSwapInUse && !fFlip && !gGoldDirty && fWidth==750 && fHeight==1624 && fSwapsShown>5 && !__atomic_load_n(&goldBlank,__ATOMIC_SEQ_CST)){
++            for(unsigned i=1;i<SWAP_QUEUE && fSwapsWaiting>1;i++){
++                unsigned a=fSwapFirst,b=(a+1)%SWAP_QUEUE;
++                MiniIOSurface *u=fSwapSurfaces[a][0],*v=fSwapSurfaces[b][0];
++                if(!pair42(fSwap[a],u,fSwap[b],v))break;
++                IOLockUnlock(fSwapLock);
++                bool ready42=MiniIOSurfaceDrawn(u,0)&&MiniIOSurfaceDrawn(v,0);
++                IOLockLock(fSwapLock);
++                if(!ready42 || fSwapFirst!=a || fSwapsWaiting<2 || __atomic_load_n(&goldBlank,__ATOMIC_SEQ_CST))break;
++                fSwapSurfaces[a][0]=NULL;fSwapFirst=b;fSwapsWaiting--;merged42++;
++                IOLockWakeup(fSwapLock,&fSwapsWaiting,true);
++                IOLockUnlock(fSwapLock);
++                MiniIOSurfaceUse(u,-1);MiniIOSurfaceDrop(u);
++                IOLockLock(fSwapLock);
++            }
++        }
++        uint64_t dt42=mach_absolute_time()-queued42[fSwapFirst];wait42+=dt42;if(dt42>max42)max42=dt42;
++        memcpy(swap, fSwap[fSwapFirst], SWAP_SIZE);
+ 		memcpy(surfaces, fSwapSurfaces[fSwapFirst], sizeof(surfaces));
+ 		IOLockUnlock(fSwapLock);
+ 		show(swap, surfaces);
+@@ -1884,8 +1926,12 @@
+ 		static unsigned measured;
+ 
+         static unsigned g34reports;
+-        if(fStatFrames && (g34reports%3==0 || fStatLost))redwood_host_keep_add("G41 q frames=%u held=%u lost=%u beat=%u wait_us=%u",fStatFrames,fStatHeld,fStatLost,fStatOnBeat,fStatOnBeat?(unsigned)(beat/fStatOnBeat/1000):0u);
+-        if (fStatFrames && nanos && g34reports++<130) {
++        if(fStatFrames && (g34reports%3==0 || fStatLost || merged42)){
++            uint64_t sum=0,high=0;absolutetime_to_nanoseconds(wait42,&sum);absolutetime_to_nanoseconds(max42,&high);
++            redwood_host_keep_add("G42 queue n=%u backlog=%u merged=%u held=%u lost=%u avg_us=%u max_us=%u",fStatFrames,backlog42,merged42,fStatHeld,fStatLost,(unsigned)(sum/fStatFrames/1000),(unsigned)(high/1000));
++        }
++        wait42=max42=0;merged42=backlog42=0;
++        if (fStatFrames && nanos && g34reports++<110) {
+             redwood_host_keep_add("G37 frames=%u ms=%u fps10=%u draw_us=%u wait_gpu_us=%u late=%u dropped=%u workers=%u",
+                 fStatFrames,(unsigned)(nanos/1000000ull),(unsigned)(fStatFrames*10000000000ull/nanos),
+                 (unsigned)(drawing/fStatFrames/1000),(unsigned)(waiting/fStatFrames/1000),fStatSwapsLate,fStatLost,fThreads);
+@@ -1967,7 +2013,7 @@
+ 			fDiffLeft = fDiffTop = ~0u;
+ 			fDiffRight = fDiffBottom = 0;
+ 		}
+-		if(g34reports<100 && g38Short+g38Long+g38Slow>=100)
++		if(g34reports<100 && !(g34reports%2) && g38Short+g38Long+g38Slow>=100)
+             redwood_host_keep_add("G38 frame gaps <17.5=%u <34=%u <100=%u idle=%u",g38Short,g38Long,g38Slow,g38Idle);
+         if(tested38 && g34reports<100)redwood_host_keep_add("G38 unchanged rows=%u/%u",reused38,tested38);
+         reused38=tested38=0;

@@ -1,0 +1,12 @@
+--- 
++++ 
+@@ -1900,7 +1900,8 @@
+ 	    0x18928d310UL, (IMP)battery_view_set_charge_percent);
+ 	original_ring_charging_level = (double (*)(id, SEL))replace_method("CSBatteryChargingRingView", "batteryChargingLevel",
+ 	    0x1c48c2cf4UL, (IMP)ring_charging_level);
+-	battery_lvl = (IMP)original_battery_level;
++	gold_note("G35 battery UI soc=%d present=%d get=%d set=%d level=%d",sysctl_int("kern.redwood.battery_soc"),sysctl_int("kern.redwood.battery_present"),original_battery_view_charge_percent!=NULL,original_battery_view_set_charge_percent!=NULL,original_battery_level!=NULL);
++    battery_lvl = (IMP)original_battery_level;
+ 	battery_st  = (IMP)original_battery_state;
+ 	say("redwood: SpringBoard: activation %s, setup assistant %s, application snapshots %s, the side button's long press %s, "
+ 	    "battery level %s, battery state %s, poster switcher %s\n",

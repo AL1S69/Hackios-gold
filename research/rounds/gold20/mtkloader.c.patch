@@ -1,0 +1,214 @@
+--- /home/builder/hakios/gold-hakios/sdfast.xktN7Pch/mtkloader.c	2026-12-25 18:33:43.054356909 +0800
++++ mtkloader.c	2026-12-25 20:16:37.423448008 +0800
+@@ -265,7 +265,7 @@
+ static volatile uint64_t gold_entered __attribute__((aligned(64)));
+ static void plog_flush(void);
+ static uint64_t gold_elapsed(void) { return (dbg_ticks() - gold_start) / dbg_freq(); }
+-_Static_assert(XNU_CORES == 7 && XNU_WATCH_SECONDS == 870 && !XNU_WDT_SECONDS && !XNU_ROOT_SD && !XNU_ROOT_EMMC, "gold diagnostic configuration");
++_Static_assert(XNU_CORES == 7 && XNU_WATCH_SECONDS == 60 && !XNU_WDT_SECONDS && !XNU_ROOT_SD && !XNU_ROOT_EMMC, "gold diagnostic configuration");
+ static volatile uint64_t xnu_back __attribute__((aligned(64))); /* set by xnu_returned() */
+ 
+ struct dt_writer {
+@@ -1860,13 +1860,13 @@
+ 	dcache_clean_range((uint64_t)&xnu_back, 8);
+ 	if (xnu_back) {
+ 		/* Never race a normal return's ramoops writer. Give it time to finish. */
+-		while (gold_elapsed() < 885) dbg_delay_ms(100);
++		while (gold_elapsed() < 65) dbg_delay_ms(100);
+ 		reset_board();
+ 	}
+ 	dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	fbc.base = 0;
+ 	marker_set(MARK_DONE);
+-	dbg_puts("\nGOLD19b watcher 870s: ");
++	dbg_puts("\nGOLD20 watcher 60s: ");
+ 	if (gold_entered && xsyms.log && xsyms.log_len) {
+ 		dbg_puts("XNU head + recent ring\n");
+ 		const volatile char *log = (const volatile char *)kva_to_pa(xsyms.log);
+@@ -2397,177 +2397,16 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD19b-SDF SD->RAM: return by 840s, watcher 870s including preload\n");
+-	marker_set(MARK_DONE);
+-	plog_flush();
+-	watcher_start();
+-	if (!watcher_started || pi.ufs || rd_pa + rd_size > SYSTEM_PA) {
+-		out("GOLD19b unsafe setup or watcher unavailable; abort\n");
+-		plog_flush(); reset_board();
+-	}
+-	
+-	int sampled = g17_probe("before SD");
+-	plog_flush();
+-	uint64_t sys_size = load_system_from_sd();
+-	if (!sys_size || gold_elapsed() >= 840) {
+-		out("GOLD19b SD preload failed or timed out; not booting small root\n");
+-		plog_flush(); reset_board();
+-	}
+-	
+-	if (sampled && g17_probe("after SD") && gold_elapsed()<800) {
+-        int result=g19_probe();
+-        if (result<0) { out("G19 state uncertain or changed; warm reset to Android\n");plog_flush();reset_board(); }
+-        out(result ? "G19 restored; softpipe\n" : "G19 skipped or unavailable; softpipe\n");
+-    } else out("G19 SKIP communication or time budget\n");
+-	plog_flush();
+-	uint64_t sys_pa = sys_size ? SYSTEM_PA : 0;
+-	uint64_t sys_span = (sys_size + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
+-
+-	uint64_t dt_pa = sys_size ? sys_pa + sys_span : rd_pa + rd_size;
+-	uint32_t dt_len = build_device_tree(dt_pa, rd_pa, rd_size, sys_pa, sys_span);
+-	uint64_t ba_pa = (dt_pa + dt_len + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
+-	uint64_t top = ba_pa + PAGE_SIZE_MAX;
+-
+-	struct boot_args *ba = (struct boot_args *)ba_pa;
+-	memset(ba, 0, sizeof(*ba));
+-	ba->revision = 2;
+-	ba->version = 2;
+-	ba->physBase = XNU_PHYS_BASE;
+-	ba->virtBase = KERNEL_VIRT_BASE;
+-	ba->memSize = XNU_MEM_SIZE;
+-	ba->memSizeActual = XNU_MEM_SIZE;
+-	ba->topOfKernelData = top;
+-	ba->deviceTreeP = dt_pa - XNU_SLIDE;
+-	ba->deviceTreeLength = dt_len;
+-	ba->video.v_baseAddr = fb_base;
+-	ba->video.v_display = XNU_VERBOSE ? 0 : 1; /* 0: the kernel's text console, 1: for iOS to draw */
+-	ba->video.v_rowBytes = fb_pitch;
+-	ba->video.v_width = PANEL_W;
+-	ba->video.v_height = PANEL_H;
+-	ba->video.v_depth = 32;
+-	memcpy(ba->commandLine, XNU_BOOT_ARGS, sizeof(XNU_BOOT_ARGS));
+-
+-	out("md0 ");
+-	out_hex(sys_size ? sys_pa : rd_pa);
+-	out(sys_size ? " (the system image), md1 " : XNU_ROOT_EMMC ? " is none: md1 (root.packfs), the system image on the eMMC" :
+-	    " (root.packfs only)");
+-	if (sys_size) {
+-		out_hex(rd_pa);
+-	}
+-	out("\nframebuffer ");
+-	out_hex(fb_base);
+-	out(" pitch ");
+-	out_dec(fb_pitch);
+-	out(", XNU memory ");
+-	out_hex(XNU_PHYS_BASE);
+-	out("+");
+-	out_hex(XNU_MEM_SIZE);
+-	out("\n");
+-	display_alpha_off();
+-
+-	if (XNU_WDT_SECONDS) {
+-		uint32_t t = XNU_WDT_SECONDS > 31 ? 31 : XNU_WDT_SECONDS;
+-		marker_set(MARK_RUNNING);
+-		wr32(TOPRGU_LENGTH, ((t * 32768u / 512u) << 5) | 0x8u);
+-		wr32(TOPRGU_RESTART, TOPRGU_RESTART_KEY);
+-		wr32(TOPRGU_MODE, TOPRGU_MODE_KEY | 0x1u);
+-		out("watchdog: back to Android in ");
+-		out_dec(t);
+-		out(" s\n");
+-	} else {
+-		marker_set(MARK_RUNNING);
+-		plog_flush();
+-	}
+-	/* The timers XNU will use: a virtual counter offset by EL2 (MediaTek's GenieZone) would
+-	 * leave its deadlines forever in the future, and the kernel idle with nothing to wake it. */
+-	{
+-		uint64_t pct, vct, frq, kctl, pfr0;
+-		__asm__ volatile("isb; mrs %0, cntpct_el0; mrs %1, cntvct_el0; mrs %2, cntfrq_el0;"
+-		    "mrs %3, cntkctl_el1; mrs %4, id_aa64pfr0_el1"
+-		    : "=r"(pct), "=r"(vct), "=r"(frq), "=r"(kctl), "=r"(pfr0));
+-		out("timers: CNTPCT ");
+-		out_hex(pct);
+-		out(" CNTVCT ");
+-		out_hex(vct);
+-		out(" delta ");
+-		out_hex(pct - vct);
+-		out(" CNTFRQ ");
+-		out_dec(frq);
+-		out(" CNTKCTL ");
+-		out_hex(kctl);
+-		out(" EL2 ");
+-		out_dec((pfr0 >> 8) & 0xf);
+-		out("\n");
+-	}
+-
+-	{
+-		uint32_t mhz = cpu_mhz();
+-
+-		out("this core is running at ");
+-		if (mhz) {
+-			out_dec(mhz);
+-			out(" MHz\n");
+-		} else {
+-			out("a speed its cycle counter will not say\n");
+-		}
+-	}
+-
+-	/* must happen on the core the kernel runs on, and before it sets its GIC up */
+-	gic_fix_eoimode();
+-#if TIMER_PROBE
+-	timer_probe();
+-#endif
+-
+-	/*
+-	 * The touch screen, while there is still a console to complain to. The controller has to be
+-	 * handed its firmware before anything can read a finger out of it, and the kernel is a bad
+-	 * place to do it from: it would have to carry those hundred kilobytes itself, and it comes
+-	 * up long after the chip has forgotten them.
+-	 */
+-    /* Gold CSOT: skip the unrelated SPI2 firmware probe. Only bring up
+-     * MT6360 VTP if disabled; never cycle a live rail or change its voltage. */
+-    uint8_t en=0,sel=0,check=0;
+-    int good=mt6360_read(0x11,&en) && mt6360_read(0x15,&sel);
+-    if (good && !(en & MT6360_EN_BIT)) {
+-        good=mt6360_write(0x15,0xd0) && mt6360_read(0x15,&check) && check==0xd0 &&
+-             mt6360_rmw(0x11,MT6360_EN_BIT,MT6360_EN_BIT);
+-        dbg_delay_ms(5);
++    out("GOLD20 G57 standalone JM test; no SD preload; reset to Android\n");
++    marker_set(MARK_DONE);plog_flush();watcher_start();
++    _Static_assert(SYSTEM_PA >= XNU_PHYS_BASE && SYSTEM_PA + 20480 <= XNU_PHYS_BASE + XNU_MEM_SIZE, "scratch outside DRAM");
++    if(!watcher_started || pi.ufs || rd_pa>SYSTEM_PA || rd_size>SYSTEM_PA-rd_pa || gold_elapsed()>=45) {
++        out("G20 skip: timer or scratch\n");
++    } else if(g17_probe("JM preflight")) {
++        int rc=g19_probe();
++        out(rc<0?"G20 reset required by postcheck or abort\n":"G20 probe finished\n");
+     }
+-    good=good && mt6360_read(0x11,&en) && mt6360_read(0x15,&sel) && (en & MT6360_EN_BIT) && sel==0xd0;
+-    out("GOLD19b VTP LDO2 en="); out_hex(en);out(" sel=");out_hex(sel);
+-    out(good ? " FT3683G probe enabled\n" : " VTP unconfirmed, touch disabled\n");
+-    if (!good) {
+-        for (unsigned k=0;k+13<sizeof(XNU_BOOT_ARGS);k++) {
+-            unsigned j=0; while (j<13 && ba->commandLine[k+j]=="touchscreen=5"[j]) j++;
+-            if (j==13) { ba->commandLine[k+12]='0';break; }
+-        }
+-    }
+-	big_cores_clock();
+-	/*
+-	 * Nothing of ours is left on the panel: iOS paints only what it draws, and where it does not
+-	 * reach, what LK wrote there stays -- its "Orange State: your device has been unlocked"
+-	 * showed through the home screen.
+-	 */
+-	fb_rect(0, 0, PANEL_W, PANEL_H, 0xff000000u);
+-	for (uint64_t at = fb_base; at < fb_base + (uint64_t)PANEL_H * fb_pitch; at += 64) {
+-		__asm__ volatile("dc cvac, %0" : : "r"(at));
+-	}
+-	__asm__ volatile("dsb sy");
+-	/* Last three characters are the build-time decimal placeholder 600. */
+-	uint64_t elapsed = gold_elapsed();
+-	if (elapsed >= 840) { out("GOLD19b setup timeout\n"); plog_flush(); reset_board(); }
+-	unsigned left = 840 - (unsigned)elapsed;
+-	if (left > 600) left = 600;
+-	char *digits = ba->commandLine + sizeof(XNU_BOOT_ARGS) - 4;
+-	if (left >= 100) *digits++ = '0' + left / 100;
+-	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+-	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD19b elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+-	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+-	plog_flush();
+-	out("Jumping to XNU...\n");
+-	jump_to_kernel(kva_to_pa(entry_va), ba_pa);
+-	__builtin_unreachable();
++    out("G20 end; reset to Android\n");plog_flush();reset_board();
+ }
+ 
+ #if MSDC_TEST

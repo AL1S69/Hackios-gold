@@ -1,0 +1,21 @@
+--- 
++++ 
+@@ -770,15 +770,15 @@
+     if (!found) return;
+     unsigned frames=0,bad=0,low=0,miss=0;
+     for(unsigned t=1;;t++) {
+-        IOSleep(6);
++        IOSleep(ft_last.active?4:5);
+         bool irq=!pin_get(PIN_IRQ);
+         if (irq) low++;
+-        if (irq || ft_last.active || t%8==0) {
++        if (irq || ft_last.active || t%4==0) {
+             struct ft_sample s={0};
+             if (ft_read(1,b,FT_LEN) && ft_parse(b,&s)) {ft_post(&s);frames++;miss=0;}
+             else {
+                 bad++;
+-                if (ft_last.active && ++miss>=20) {struct ft_sample none={0};ft_post(&none);miss=0;}
++                if (ft_last.active && ++miss>=26) {struct ft_sample none={0};ft_post(&none);miss=0;}
+             }
+         }
+         if (t==160 || t%5000==0) redwood_host_keep_add("G15 polls=%u irq_low=%u frames=%u bad=%u status=%u crc=%u posted=%u",t,low,frames,bad,ft_status_errors,ft_crc_errors,ft_posted);

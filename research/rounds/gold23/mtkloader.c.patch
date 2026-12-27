@@ -1,0 +1,47 @@
+--- 
++++ 
+@@ -2397,7 +2397,7 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD19b-SDF SD->RAM: return by 840s, watcher 870s including preload\n");
++	out("GOLD23-SDF SD->RAM: return by 840s, watcher 870s including preload\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();
+@@ -2414,10 +2414,11 @@
+ 		plog_flush(); reset_board();
+ 	}
+ 	
+-	if (sampled && g17_probe("after SD") && gold_elapsed()<800) {
++	int gold23_gpu=0;
++    if (sampled && g17_probe("after SD") && gold_elapsed()<800) {
+         int result=g19_probe();
+         if (result<0) { out("G19 state uncertain or changed; warm reset to Android\n");plog_flush();reset_board(); }
+-        out(result ? "G19 restored; softpipe\n" : "G19 skipped or unavailable; softpipe\n");
++        gold23_gpu=(result==23);
+     } else out("G19 SKIP communication or time budget\n");
+ 	plog_flush();
+ 	uint64_t sys_pa = sys_size ? SYSTEM_PA : 0;
+@@ -2446,6 +2447,12 @@
+ 	ba->video.v_height = PANEL_H;
+ 	ba->video.v_depth = 32;
+ 	memcpy(ba->commandLine, XNU_BOOT_ARGS, sizeof(XNU_BOOT_ARGS));
++    if(gold23_gpu){
++        for(unsigned k=0;k+8<sizeof(XNU_BOOT_ARGS);k++) {
++            unsigned j=0;while(j<8 && ba->commandLine[k+j]==" mali=00"[j])j++;
++            if(j==8){ba->commandLine[k+6]='2';ba->commandLine[k+7]='3';break;}
++        }
++    }
+ 
+ 	out("md0 ");
+ 	out_hex(sys_size ? sys_pa : rd_pa);
+@@ -2562,7 +2569,7 @@
+ 	if (left >= 100) *digits++ = '0' + left / 100;
+ 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+ 	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD19b elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
++	out("GOLD23 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+ 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	plog_flush();
+ 	out("Jumping to XNU...\n");

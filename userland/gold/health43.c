@@ -1,0 +1,35 @@
+/* Read-only diagnostics. No network discovery, mic capture, radio or file writes. */
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#include <sys/stat.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <unistd.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include <time.h>
+static void note(const char *fmt,...){char b[180];va_list a;va_start(a,fmt);int n=vsnprintf(b,sizeof b,fmt,a);va_end(a);if(n<=0)return;size_t z=strnlen(b,sizeof b-1);if(sysctlbyname("kern.redwood.host_keep",NULL,NULL,b,z)){write(2,b,z);write(2,"\n",1);}}
+static int service(const char *name){CFMutableDictionaryRef q=IOServiceMatching(name);if(!q)return -1;io_service_t s=IOServiceGetMatchingService(0,q);if(!s)return 0;IOObjectRelease(s);return 1;}
+static int has(const char *path){struct stat s;return stat(path,&s)==0;}
+static int val(const char *k){int n=-1;size_t z=sizeof(n);return sysctlbyname(k,&n,&z,NULL,0)?-1:n;}
+#include "cpu43.h"
+int main(void){
+    const int times[]={10,40,100,170,245,330,450,600,755};int last=0;
+    note("G41 health begin uid=%u",(unsigned)getuid());
+    for(unsigned i=0;i<sizeof(times)/sizeof(times[0]);i++){
+        unsigned t=times[i]-last;while(t)t=sleep(t);last=times[i];
+        mach_port_t h=mach_host_self();cpu43(h,last);vm_statistics64_data_t v={0};mach_msg_type_number_t n=HOST_VM_INFO64_COUNT;vm_size_t page=0;
+        kern_return_t kr=host_statistics64(h,HOST_VM_INFO64,(host_info64_t)&v,&n);host_page_size(h,&page);mach_port_deallocate(mach_task_self(),h);
+#define MB(c) ((unsigned)(((uint64_t)(c)*page)>>20))
+        note("G41 vm +%d kr=%d page=%u free=%u active=%u inactive=%u wired=%u compressor=%u pageins=%llu",last,kr,(unsigned)page,MB(v.free_count),MB(v.active_count),MB(v.inactive_count),MB(v.wire_count),MB(v.compressor_page_count),(unsigned long long)v.pageins);
+        note("G41 ui +%d epoch=%lld brightness_request=%d soc=%d present=%d charger=%d",last,(long long)time(NULL),val("kern.redwood.backlight"),val("kern.redwood.battery_soc"),val("kern.redwood.battery_present"),val("kern.redwood.battery_charger_present"));
+        struct ifaddrs *list=NULL;int rc=getifaddrs(&list),up=0,en=0,ip=0;
+        if(!rc){for(struct ifaddrs *p=list;p;p=p->ifa_next){if(!p->ifa_name||!p->ifa_addr||(p->ifa_flags&IFF_LOOPBACK))continue;en|=!strncmp(p->ifa_name,"en",2);up|=!!(p->ifa_flags&IFF_UP);ip|=p->ifa_addr->sa_family==AF_INET;}freeifaddrs(list);}
+        note("G41 net +%d if_rc=%d en=%d up=%d v4=%d wifi=%d bt=%d BTtransport=%d",last,rc,en,up,ip,service("IO80211Interface"),service("IOBluetoothHCIController"),service("IOBluetoothHostControllerTransport"));
+        if(i<3)note("G41 dev +%d audio=%d mic=%d haptic=%d batteryIO=%d sd=%d archive=%d wifid=%d bluetoothd=%d",last,has("/dev/redwood-audio"),has("/dev/redwood-mic"),has("/dev/redwood-haptic"),service("RedwoodBattery"),has("/dev/sd0"),has("/dev/rgold_var"),has("/usr/sbin/wifid"),has("/usr/sbin/bluetoothd"));
+    }return 0;
+}

@@ -1,0 +1,20 @@
+--- 
++++ 
+@@ -2398,7 +2398,7 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD27-SDF SD->RAM: return by 840s, watcher 870s including preload\n");
++	out("GOLD28-SDF SD->RAM: return by 840s, watcher 870s including preload\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();
+@@ -2582,7 +2582,7 @@
+ 	if (left >= 100) *digits++ = '0' + left / 100;
+ 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+ 	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD27 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
++	out("GOLD28 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+ 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	plog_flush();
+ 	out("Jumping to XNU...\n");

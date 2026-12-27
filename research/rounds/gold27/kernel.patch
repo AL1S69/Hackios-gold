@@ -1,0 +1,63 @@
+--- /work/gold/gold27/redwood_mali.c	2026-12-26 09:35:47.916590900 +0800
++++ redwood_mali.c	2026-12-26 09:41:21.994079399 +0800
+@@ -432,6 +432,23 @@
+ 
+ /* Keep the test page wired while AS0 exists. No identity mapping. */
+ static vm_offset_t test_page;
++/* MT6833 r32p1 tNAx: IDVS_GROUP_SIZE and JOBCHAIN_DISAMBIGUATION.
++ * No TLS hash override for this model. Refuse unknown nondefault settings. */
++static uint32_t gold_chain[2];
++static bool gold_config(void)
++{
++    if (gpu_id!=0x90930010 || rd(mali,GPU_ID)!=gpu_id)return false;
++    uint32_t jm=rd(mali,0xf00),sc=rd(mali,0xf04),tc=rd(mali,0xf08);
++    if(jm==~0u || sc==~0u || tc==~0u)return false;
++    uint32_t group=(jm>>16)&63;
++    redwood_host_keep_add("G27 config JM=%x SC=%x TC=%x IDVS=%u",jm,sc,tc,group);
++    if(group && group!=15)return false;
++    if(!group)wr(mali,0xf00,jm|(15u<<16));
++    uint32_t now=rd(mali,0xf00);
++    redwood_host_keep_add("G27 JM readback=%x",now);
++    gold_chain[0]=gold_chain[1]=0;
++    return now==(jm|(15u<<16));
++}
+ static void mali_up(void)
+ {
+     vm_offset_t spm=ml_io_map(0x10006000,0x1000),infra=ml_io_map(0x10001000,0x1000);
+@@ -450,7 +467,7 @@
+     reached=3;
+     wr(mali,GPU_INT_MASK,0);wr(mali,GPU_INT_CLEAR,0x100);wr(mali,GPU_CMD,1);
+     if(!wait_for(mali,GPU_INT_RAWSTAT,0x100,0x100,100))return;
+-    wr(mali,GPU_INT_CLEAR,0x100);wr(mali,TILER_PWRON,1);
++    wr(mali,GPU_INT_CLEAR,0x100);if(!gold_config())return;wr(mali,TILER_PWRON,1);
+     if(!wait_for(mali,L2_READY,1,1,100)||!wait_for(mali,TILER_READY,1,1,100))return;
+     wr(mali,SHADER_PWRON,5);if(!wait_for(mali,SHADER_READY,5,5,100))return;
+     reached=4;
+@@ -798,14 +815,16 @@
+ 	wr(mali, js + JS_HEAD_NEXT_HI, (uint32_t)(chain >> 32));
+ 	wr(mali, js + JS_AFFINITY_NEXT_LO, shader_mask);
+ 	wr(mali, js + JS_AFFINITY_NEXT_HI, 0);
+-	wr(mali, js + JS_CONFIG_NEXT, JS_CONFIG);
++	gold_chain[slot]^=1u<<11;
++	wr(mali, js + JS_CONFIG_NEXT, JS_CONFIG|gold_chain[slot]);
+ 	wr(mali, js + JS_COMMAND_NEXT, 1);
+ 	lck_mtx_unlock(&mali_lock);
+ 	finished = wait_job(JOB_INT_RAWSTAT, (1u << slot) | (1u << (slot + 16)), 1u << slot, 1000);
+ 	lck_mtx_lock(&mali_lock);
+ 	if (finished && !rd(mali,MMU_INT_RAWSTAT) && !(rd(mali,GPU_INT_RAWSTAT)&0x81)) gold23_retired|=1u<<slot;
+         else { gold23_gate=2; finished=false; }
+-        if (finished && (gMaliSubmits<=8 || gMaliSubmits==64 || gMaliSubmits==512)) redwood_host_keep_add("G24 retired JS%u raw=%x mmu=%x",slot,rd(mali,JOB_INT_RAWSTAT),rd(mali,MMU_INT_RAWSTAT));
++        if(gMaliSubmits<=16)redwood_host_keep_add("G27 JS%u done=%u status=%x gpu=%x fault=%x mmu=%x",slot,finished?1u:0u,rd(mali,js+JS_STATUS),rd(mali,GPU_INT_RAWSTAT),rd(mali,0x3c),rd(mali,MMU_INT_RAWSTAT));
++        if (finished && (gMaliSubmits==64 || gMaliSubmits==512)) redwood_host_keep_add("G24 retired JS%u raw=%x mmu=%x",slot,rd(mali,JOB_INT_RAWSTAT),rd(mali,MMU_INT_RAWSTAT));
+         if (!finished) {
+             redwood_host_keep_add("G24 failed JS%u raw=%x mmu=%x fault=%x",slot,rd(mali,JOB_INT_RAWSTAT),rd(mali,MMU_INT_RAWSTAT),rd(mali,AS0+AS_FAULTSTATUS));
+ 		raw = rd(mali, JOB_INT_RAWSTAT);
+@@ -826,7 +845,7 @@
+ 		wr(mali, GPU_INT_CLEAR, 0xffffffffu);
+ 		wr(mali, GPU_CMD, 1);                   /* soft reset, then everything back as it was */
+ 		(void)wait_for(mali, GPU_INT_RAWSTAT, IRQ_RESET_COMPLETED, IRQ_RESET_COMPLETED, 100);
+-		/* Tiler also brings up L2 on G57 JM. */
++		if (rd(mali,GPU_INT_RAWSTAT)&IRQ_RESET_COMPLETED) (void)gold_config();
+ 		wr(mali, TILER_PWRON, rd(mali, TILER_PRESENT));
+ 		wr(mali, SHADER_PWRON, shader_mask);
+ 		(void)wait_for(mali, SHADER_READY, shader_mask, shader_mask, 50);

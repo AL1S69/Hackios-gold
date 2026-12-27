@@ -1,0 +1,80 @@
+--- 
++++ 
+@@ -16,7 +16,7 @@
+     for(unsigned i=0;i<500;i++){unsigned r=wrap_read(0x8a8);if(r==~0u)return false;if(((r>>1)&7)==want)return true;delay(1);}return false;
+ }
+ static bool sample_pmic(unsigned reg,unsigned *v){
+-    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a && reg!=0x1d52 && reg!=0x1fae && reg!=0x1d56)||!wait_wrap(0))return false;
++    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a && reg!=0x1d52 && reg!=0x1fae && reg!=0x1d56 && reg!=0x592 && reg!=0x594 && reg!=0x596 && reg!=0x598 && reg!=0x59c && reg!=0x59e)||!wait_wrap(0))return false;
+     wrap_cmd(0x880,reg);if(!wait_wrap(6))return false;
+     *v=wrap_read(0x894)&65535;wrap_cmd(0x8a4,1);return wait_wrap(0);
+ }
+@@ -73,15 +73,55 @@
+     if(++repeats==2)gold35_capacity(soc,det!=65535 && !(det&2));
+     if(repeats<=2 || logs<5){redwood_host_keep_add("G35 battery present=%u rtc=%x fg=%u soc=%d sample=%u",det!=65535 && !(det&2)?1u:0u,rtc>>8,fg>>9,soc,repeats);logs++;}
+ }
++/* MT6359P calendar fields are binary, year 0 = 1968. */
++static bool leap38(unsigned y){return y%4==0 && (y%100!=0 || y%400==0);}
++static uint64_t utc38(unsigned y,unsigned m,unsigned d,unsigned h,unsigned min,unsigned sec){
++    static const unsigned char days[]={31,28,31,30,31,30,31,31,30,31,30,31};
++    if(y<2022 || y>2095 || m<1 || m>12 || !d || d>(unsigned)days[m-1]+(m==2 && leap38(y)) || h>23 || min>59 || sec>59)return 0;
++    uint64_t total=d-1;
++    for(unsigned i=1970;i<y;i++)total+=365+leap38(i);
++    for(unsigned i=1;i<m;i++)total+=days[i-1]+(i==2 && leap38(y));
++    return ((total*24+h)*60+min)*60+sec;
++}
++static uint64_t rtc38(void){
++    static const unsigned reg[]={0x592,0x594,0x596,0x598,0x59c,0x59e,0x592};
++    unsigned a[7];
++    for(unsigned t=0;t<3;t++){
++        for(unsigned i=0;i<7;i++)if(!sample_pmic(reg[i],&a[i])||a[i]==65535)return 0;
++        if((a[0]&63)!=(a[6]&63))continue;
++        return utc38(1968+(a[5]&127),a[4]&15,a[3]&31,a[2]&31,a[1]&63,a[0]&63);
++    }
++    return 0;
++}
++static void setclock38(void){
++    clock_sec_t before=0,after=0;clock_usec_t us=0;
++    clock_get_calendar_microtime(&before,&us);
++    uint64_t a=rtc38(),b=rtc38();
++    if(!a || b<a || b-a>1 || before>=1640995200){redwood_host_keep_add("G38 RTC skipped valid=%u existing=%llu",a&&b>=a&&b-a<=1?1u:0u,(unsigned long long)before);return;}
++    clock_set_calendar_microtime((clock_sec_t)b,0);
++    clock_get_calendar_microtime(&after,&us);
++    redwood_host_keep_add("G38 RTC epoch=%llu clock=%llu",(unsigned long long)b,(unsigned long long)after);
++}
++
+ static void keythread34(__unused void *arg,__unused wait_result_t reason){
+     struct debounce34 keys[3]={{0}};
+     unsigned test=0,id=0,top=0,changes=0,prev=0;
+-    gw=ml_io_map(0x10026000,0x1000);gk=ml_io_map(0x10010000,0x1000);
++    unsigned wrap=0,keypad=0;
++    if(!PE_parse_boot_argn("gold_wrap",&wrap,sizeof(wrap)) || !PE_parse_boot_argn("gold_kpd",&keypad,sizeof(keypad)) ||
++       wrap!=0x10026000 || keypad!=0x10010000){redwood_host_keep_add("G38 board resources rejected");return;}
++    gw=ml_io_map(wrap,0x1000);gk=ml_io_map(keypad,0x1000);
+     bool pm=gw && sample_pmic(0x40e,&test) && test==0x5aa5 && sample_pmic(8,&id) && id==0x5930 && sample_pmic(0x2a,&top) && top!=65535;
++    int use_rtc=0;
++    if(pm && PE_parse_boot_argn("gold_rtc",&use_rtc,sizeof(use_rtc)) && use_rtc==1)setclock38();
+     int requested=0;unsigned sel=0,en=0;
+-    pulse37=pm && PE_parse_boot_argn("gold_vib",&requested,sizeof(requested)) && requested==1 &&
+-        sample_pmic(0x1fae,&sel) && sample_pmic(0x1d52,&en);
+-    redwood_host_keep_add("G37 VIBR sel=%x en=%x probe=%u",sel,en,pulse37?1u:0u);
++    /* gold_vib=0: no motor access, 1: inspect only, 2: one guarded key pulse. */
++    pulse37=false;
++    if(pm && PE_parse_boot_argn("gold_vib",&requested,sizeof(requested)) && (requested==1 || requested==2)){
++        unsigned mon=0;
++        bool ok=sample_pmic(0x1fae,&sel) && sample_pmic(0x1d52,&en) && sample_pmic(0x1d56,&mon);
++        pulse37=ok && requested==2 && ((sel>>8)&15)==11 && en==0 && mon!=65535 && !(mon&1);
++        redwood_host_keep_add("G38 VIBR level=%d read=%u sel=%x en=%x mon=%x armed=%u",requested,ok?1u:0u,sel,en,mon,pulse37?1u:0u);
++    }
+     prev=top;
+     redwood_host_keep_add("G34 keys PMIC=%x valid=%u top=%x KPD=%x",id,pm?1u:0u,top,gk?(unsigned)*(volatile uint16_t*)(gk+4):0u);
+     unsigned count=0;
+@@ -102,6 +142,7 @@
+     }
+ }
+ void redwood_xaga_keys_init(void){
+-    int on=0;thread_t th;
++    int on=0,board=0;thread_t th;
++    if(!PE_parse_boot_argn("gold_board",&board,sizeof(board)) || board!=6833)return;
+     if(PE_parse_boot_argn("gold_keys",&on,sizeof(on)) && on==1 && kernel_thread_start(keythread34,NULL,&th)==KERN_SUCCESS)thread_deallocate(th);
+ }

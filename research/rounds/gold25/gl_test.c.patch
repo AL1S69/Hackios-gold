@@ -1,0 +1,48 @@
+--- 
++++ 
+@@ -246,6 +246,8 @@
+ 	printf("gl_test: fill: error %#x\n", glGetError());
+ }
+ 
++extern void glDisableVertexAttribArray(unsigned);
++#include "geometry.h"
+ int
+ main(int argc, char **argv)
+ {
+@@ -277,6 +279,7 @@
+     if(stage!=6)return 1;
+     unsetenv("LIBGL_ALWAYS_SOFTWARE");unsetenv("GALLIUM_DRIVER");setenv("OSMESA_SOFTWARE","0",1);
+     setenv("PAN_MESA_DEBUG","linear,noafbc,nocrc",1);
++    setenv("GOLD25_TRACE","1",1);
+     context = OSMesaCreateContextAttribs(attributes, NULL);
+ 	if (context == NULL || !OSMesaMakeCurrent(context, window, GL_UNSIGNED_BYTE, 16, 16)) {
+ 		printf("gl_test: no OpenGL ES context\n");
+@@ -323,12 +326,16 @@
+     glClearColor(1.0f,0.0f,1.0f,1.0f);glClear(GL_COLOR_BUFFER_BIT);glFinish();
+     glReadPixels(0,0,2,2,GL_RGBA,GL_UNSIGNED_BYTE,clear);
+     unsigned clear_error=glGetError();
+-    snprintf(record,sizeof(record),"G24 linear clear=%x expected=ffff00ff err=%x",clear[0],clear_error);
++    snprintf(record,sizeof(record),"G25 linear clear=%x expected=ffff00ff err=%x",clear[0],clear_error);
+     sysctlbyname("kern.redwood.host_keep",NULL,NULL,record,strlen(record));
++    geometry25(width,height,corners);
++    glUseProgram(program);glViewport(0,0,width,height);
++    unsigned rgb_vbo=0;glGenBuffers(1,&rgb_vbo);glBindBuffer(ARRAY25,rgb_vbo);
++    glBufferData(ARRAY25,sizeof(corners),corners,0x88e4);
+     glClearColor(0.1f, 0.1f, 0.2f, 1.0f);
+ 	glClear(GL_COLOR_BUFFER_BIT);
+-	glVertexAttribPointer(0, 2, GL_FLOAT, 0, 5 * sizeof(float), corners);
+-	glVertexAttribPointer(1, 3, GL_FLOAT, 0, 5 * sizeof(float), corners + 2);
++	glVertexAttribPointer(0, 2, GL_FLOAT, 0, 5 * sizeof(float), NULL);
++	glVertexAttribPointer(1, 3, GL_FLOAT, 0, 5 * sizeof(float), (const void *)(uintptr_t)8);
+ 	glEnableVertexAttribArray(0);
+ 	glEnableVertexAttribArray(1);
+ 	glDrawArrays(GL_TRIANGLES, 0, 3);
+@@ -390,7 +397,7 @@
+         unsigned minimum=width*height/200;
+         int pass=renderer && strstr(renderer,"G57") && !gold_error && !sample_error && coverage>=5 && coverage<=90 &&
+             opaque>=(unsigned)(width*height*3/4) && red>minimum && green>minimum && blue>minimum && middle!=0;
+-        snprintf(line,sizeof(line),"G24 triangle %.48s coverage=%u center=%x small=%x bg=%x rgb=%u/%u/%u err=%x/%x pass=%d",renderer?renderer:"?",coverage,middle,probe[0],bg[0],red,green,blue,gold_error,sample_error,pass);
++        snprintf(line,sizeof(line),"G25 triangle %.48s coverage=%u center=%x small=%x bg=%x rgb=%u/%u/%u err=%x/%x pass=%d",renderer?renderer:"?",coverage,middle,probe[0],bg[0],red,green,blue,gold_error,sample_error,pass);
+         sysctlbyname("kern.redwood.host_keep",NULL,NULL,line,strlen(line));
+         if(pass){
+             said=1000+coverage;

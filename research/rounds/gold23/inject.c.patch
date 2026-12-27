@@ -1,0 +1,30 @@
+--- 
++++ 
+@@ -2177,8 +2177,25 @@
+ 				say("redwood: caenv: %s=%s for the window server\n", setting, equals + 1);
+ 			}
+ 		}
+-		opengl_es();
+-		window_server_fixes();
++        /* Defaults are software until the independent process has exited,
++         * the kernel has seen both retired slots and the pixels match. */
++        unsigned gate=0;
++        if(strstr(arguments," mali=23 ")) {
++            for(unsigned i=0;i<80;i++) {
++                size_t len=sizeof(gate);
++                if(sysctlbyname("kern.redwood.gold23_gate",&gate,&len,NULL,0)||len!=sizeof(gate)){gate=0;break;}
++                if(gate)break;
++                usleep(50000);
++            }
++        }
++        if(gate==1) {
++            unsetenv("LIBGL_ALWAYS_SOFTWARE");unsetenv("GALLIUM_DRIVER");setenv("OSMESA_SOFTWARE","0",1);
++        } else {
++            setenv("OSMESA_SOFTWARE","1",1);setenv("LIBGL_ALWAYS_SOFTWARE","1",1);setenv("GALLIUM_DRIVER","softpipe",1);
++        }
++        gold_note("G23 compositor gate=%u request=%s",gate,gate==1?"Panfrost":"softpipe");
++        opengl_es();
++        window_server_fixes();
+ 		/*
+ 		 * brightness_fixes() is not used for now: with it backboardd no longer took our touch
+ 		 * screen service for its own ("still waiting for a main screen digitizer"), whether the

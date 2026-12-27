@@ -1,0 +1,135 @@
+--- /work/gold/gold11/MiniIOMobileFramebuffer.cpp	2026-12-19 22:25:51.744993200 +0800
++++ /home/builder/hakios/gold-hakios/gold13.ElclDIss/xnu/iokit/Kernel/MiniIOMobileFramebuffer.cpp	2026-12-20 00:54:01.439457761 +0800
+@@ -33,6 +33,9 @@
+ 
+ extern "C" {
+ #include <console/video_console.h>
++extern void redwood_touch_post(uint32_t, uint32_t, uint32_t, uint32_t);
++/* bsd/sys/redwood_input.h is not exported to IOKit. */
++enum { REDWOOD_BUTTON_DOWN=4, REDWOOD_BUTTON_UP=5, REDWOOD_BUTTON_LOCK=1 };
+ extern struct vc_info vinfo;            /* the boot framebuffer, as the text console knows it */
+ }
+ 
+@@ -155,6 +158,44 @@
+ #define kFBXRSubtype            1792
+ /* Boot-arg fbtrace=N: log the first N calls of every selector (default 3). */
+ static TUNABLE(uint32_t, gFBTrace, "fbtrace", 3);
++static TUNABLE(uint32_t, goldHold, "gold_hold", 0);
++static TUNABLE(uint32_t, goldWake, "gold_wake", 0);
++/* Single panel, one wake attempt per boot. 1=on, 2=pending, 3=consumed.
++ * No device pointers retained by the callback. A subsequent frame or ON cancels it. */
++static uint32_t goldState, goldBlank, goldUsed;
++static thread_call_t goldCall;
++static void goldWakeOnce(thread_call_param_t, thread_call_param_t)
++{
++    uint32_t pending = 2;
++    if (!__atomic_compare_exchange_n(&goldState, &pending, 3u, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return;
++    if (!__atomic_load_n(&goldBlank, __ATOMIC_SEQ_CST) || __atomic_exchange_n(&goldUsed, 1u, __ATOMIC_SEQ_CST)) return;
++    IOLog("GOLD13 wake: posting one side-button pulse\n");
++    redwood_touch_post(REDWOOD_BUTTON_DOWN, REDWOOD_BUTTON_LOCK, 0, 0);
++    IOSleep(80);
++    redwood_touch_post(REDWOOD_BUTTON_UP, REDWOOD_BUTTON_LOCK, 0, 0);
++    IOLog("GOLD13 wake: released; waiting for nonempty swap\n");
++}
++static void goldMaybeArm(void)
++{
++    uint32_t off = 4;
++    if (!goldCall || __atomic_load_n(&goldUsed, __ATOMIC_SEQ_CST) || !__atomic_load_n(&goldBlank, __ATOMIC_SEQ_CST)) return;
++    if (!__atomic_compare_exchange_n(&goldState, &off, 2u, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return;
++    uint64_t deadline;
++    clock_interval_to_deadline(5, NSEC_PER_SEC, &deadline);
++    thread_call_enter_delayed(goldCall, deadline);
++    IOLog("GOLD13 wake armed: blank + off, delay 5s\n");
++}
++static uint32_t goldSample(const uint8_t *base, uint32_t width, uint32_t height, uint32_t pitch)
++{
++    uint32_t hash = 2166136261u;
++    if (!base || !width || !height || width > pitch/4) return 0;
++    for (uint32_t y=0; y<height; y+=19) {
++        const volatile uint32_t *row = (const volatile uint32_t *)(base + (size_t)y*pitch);
++        for (uint32_t x=0; x<width; x+=17) hash = (hash ^ (row[x] & 0xffffffu))*16777619u;
++    }
++    return hash;
++}
++
+ /*
+  * Boot-arg fbfit=1: keep the iPhone's proportions on a taller panel, black bands above and below.
+  * fbfit=2: keep them by filling the panel's height instead, and cutting the sides: no bands, and
+@@ -764,6 +805,8 @@
+ 	}
+ 	fLock = IOLockAlloc();
+ 	fSwapLock = IOLockAlloc();
++	if (goldWake && !goldCall) goldCall = thread_call_allocate(goldWakeOnce, NULL);
++	IOLog("GOLD13 display hold=%u wake=%u armed-capable=%u\n", goldHold, goldWake, goldCall != NULL ? 1u : 0u);
+ 	if (kernel_thread_start(&IOMobileFramebuffer::presenterMain, this, &thread) != KERN_SUCCESS) {
+ 		IOLog("MiniIOMobileFramebuffer: no thread to put frames on the panel with\n");
+ 		return false;
+@@ -1686,6 +1729,13 @@
+ 		 */
+ 		dispDump();
+ 	}
++	bool goldEmpty = true;
++	for (unsigned j=0; j<SWAP_LAYERS; ++j) if (swapWord(swap, SWAP_SURFACE(j))) goldEmpty = false;
++	const bool goldClear = goldEmpty && (set & 1) && fGraphics && (goldHold || goldWake);
++	const bool goldKeep = goldClear && goldHold && !fFlip;
++	if (goldClear) {
++		IOLog("GOLD13 empty swap %u hold=%u before=%08x\n", swapWord(swap, SWAP_ID), goldKeep ? 1u : 0u, goldSample(fBase,fPanelWidth,fPanelHeight,fRowBytes));
++	}
+ 	if (fFlip) {
+ 		fBase = fFlipVA[fFront ^ 1];    /* (the picture not on the panel) */
+ 	}
+@@ -1704,7 +1754,7 @@
+ 		}
+ 		if (sid == 0) {
+ 			/* the bottom layer taken away: nothing is shown, the screen is black */
+-			if (layer == 0 && (set & 1) && fGraphics) {
++			if (layer == 0 && (set & 1) && fGraphics && !goldKeep) {
+ 				for (uint32_t y = 0; y < fPanelHeight; y++) {
+ 					bzero(fBase + (size_t) y * fRowBytes, (size_t) fPanelWidth * 4);
+ 				}
+@@ -1732,11 +1782,20 @@
+ 				PE_initialize_console(NULL, kPEGraphicsMode);
+ 			}
+ 			drawLayer(s, src, dst);
++		if ((goldHold || goldWake) && __atomic_exchange_n(&goldBlank, 0u, __ATOMIC_SEQ_CST)) {
++			__atomic_store_n(&goldState, 1u, __ATOMIC_SEQ_CST);
++			IOLog("GOLD13 resumed swap=%u surface=%u sample=%08x\n", swapWord(swap, SWAP_ID), sid, goldSample(fBase,fPanelWidth,fPanelHeight,fRowBytes));
++		}
+ 			if (layer == 0) {
+ 				recorded = s;   /* (recorded once the frame is in the panel's memory: see below) */
+ 			}
+ 		}
+ 	}
++	if (goldClear) {
++		__atomic_store_n(&goldBlank, 1u, __ATOMIC_SEQ_CST);
++		IOLog("GOLD13 empty after=%08x\n", goldSample(fBase,fPanelWidth,fPanelHeight,fRowBytes));
++		goldMaybeArm();
++	}
+ 	if (fFlip) {
+ 		fFront ^= 1;
+ 		fOvl[FLIP_OVL_L0_ADDR / 4] = fFlipPA[fFront];
+@@ -2122,10 +2181,23 @@
+ 			    args->scalarInputCount > 1 ? in[1] : 0, args->scalarInputCount > 2 ? in[2] : 0, micros(mach_absolute_time()));
+ 		}
+ 		return kIOReturnSuccess;
++	case kFBMethodRequestPowerChange:
++		if ((goldHold || goldWake) && args->scalarInputCount == 1 && in && in[0] <= 1) {
++			char who[32] = "?";
++			proc_selfname(who, sizeof(who));
++			IOLog("GOLD13 power %s[%d] request=%llu blank=%u\n", who, proc_selfpid(), in[0], __atomic_load_n(&goldBlank, __ATOMIC_SEQ_CST));
++			if (strcmp(who,"backboardd") == 0) {
++				if (in[0]) __atomic_store_n(&goldState, 1u, __ATOMIC_SEQ_CST);
++				else {
++					uint32_t on = 1;
++					if (__atomic_compare_exchange_n(&goldState, &on, 4u, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) goldMaybeArm();
++				}
++			}
++		}
++		return kIOReturnSuccess;
+ 	case kFBMethodSwapSignal:
+ 	case kFBMethodSwapCancel:
+ 	case kFBMethodSwapCancelAll:
+-	case kFBMethodRequestPowerChange:
+ 	case kFBMethodChangeFrameInfo:
+ 		return kIOReturnSuccess;
+ 

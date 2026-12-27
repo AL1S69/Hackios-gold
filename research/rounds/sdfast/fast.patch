@@ -1,0 +1,112 @@
+--- sd.h
++++ sd.h
+@@ -351,6 +351,19 @@
+  * the chunk is capped at the FIFO size (128 entries) and the transfer ends on XFER_COMPL. */
+ #define SD_FIFO_SIZE    128u
+ static const char *sd_err;
++static unsigned sd_burst;
++/* Never widen an RXDATA MMIO access. Combine adjacent words only at the
++ * naturally aligned DRAM destination (arm64 little endian, MMU off). */
++static inline void sd_drain8(volatile uint32_t *outp)
++{
++    uint32_t a=sd_rd(MSDC_RXDATA), b=sd_rd(MSDC_RXDATA);
++    uint32_t c=sd_rd(MSDC_RXDATA), d=sd_rd(MSDC_RXDATA);
++    uint32_t e=sd_rd(MSDC_RXDATA), f=sd_rd(MSDC_RXDATA);
++    uint32_t g=sd_rd(MSDC_RXDATA), h=sd_rd(MSDC_RXDATA);
++    volatile uint64_t *q=(volatile uint64_t *)(uintptr_t)outp;
++    q[0]=a|((uint64_t)b<<32); q[1]=c|((uint64_t)d<<32);
++    q[2]=e|((uint64_t)f<<32); q[3]=g|((uint64_t)h<<32);
++}
+ 
+ static int sd_pio_read(uint8_t *ptr, uint32_t size)
+ {
+@@ -366,7 +379,12 @@
+         complete |= events & MSDC_INT_XFER_COMPL;
+         if (left && (sd_rd(MSDC_FIFOCS) & MSDC_FIFOCS_RXCNT) >= SD_FIFO_SIZE) {
+             unsigned words = left < 32 ? left : 32;
+-            for (unsigned i=0; i<words; i++) *dest++ = sd_rd(MSDC_RXDATA);
++            if (sd_burst && words==32 && !((uintptr_t)dest&7)) {
++                sd_drain8(dest); sd_drain8(dest+8); sd_drain8(dest+16); sd_drain8(dest+24);
++                dest+=32;
++            } else {
++                for (unsigned i=0; i<words; i++) *dest++ = sd_rd(MSDC_RXDATA);
++            }
+             left -= words; idle = 0;
+         } else if (++idle > 2000000u) {
+             sd_err = "FIFO/completion stalled"; return -1;
+--- mtkloader.c
++++ mtkloader.c
+@@ -2128,6 +2128,7 @@
+     return (sd_rd(SDC_CFG) & SDC_CFG_BUSWIDTH) == (1u << 16);
+ }
+ 
++#include "fast.h"
+ static uint64_t load_system_from_sd(void)
+ {
+ 	uint64_t done = 0;
+@@ -2179,10 +2180,17 @@
+ 	out("\n");
+ 
+ 	t0 = dbg_ticks();
+-	while (done < SD_SYS_BYTES) {
++    int selected=wide?sd_tune():0;
++    unsigned profile=selected>0?(unsigned)selected:0;
++    if(selected<0) {
++        profile=1; /* restart in standard 4-bit first */
++        if(!sd_recover(&wide,&profile))return 0;
++    }
++    out("SDF selected=");out_dec(profile);out("\n");plog_flush();
++    while (done < SD_SYS_BYTES) {
+ 		if (gold_elapsed() >= 840) return 0;
+ 		uint64_t left = SD_SYS_BYTES - done;
+-		uint32_t blocks = SD_READ_BLOCKS;
++		uint32_t blocks = profiles[profile].blocks;
+ 
+ 		if (left < (uint64_t)blocks * 512) {
+ 			blocks = (uint32_t)(left / 512);
+@@ -2190,10 +2198,9 @@
+ 		if (blocks == 0) {
+ 			break;
+ 		}
+-		if (!sd_read(SD_SYS_LBA + done / 512, blocks,
+-		    (void *)(uintptr_t)(SYSTEM_PA + done))) {
+-			if (wide && gold_elapsed() < 840 && gold_narrow()) {
+-				wide = 0;
++		if (!sd_bulk(SD_SYS_LBA + done / 512, blocks,
++            (void *)(uintptr_t)(SYSTEM_PA + done),profile)) {
++            if (sd_recover(&wide,&profile)) {
+ 				continue; /* retry the same offset */
+ 			}
+ 			out("sd: read failed at ");
+@@ -2204,7 +2211,8 @@
+ 			return 0;
+ 		}
+ 		if (!done && (rd32(SYSTEM_PA + 32) != 0x4253584e || rd32(SYSTEM_PA + 36) != 4096)) {
+-			out("GOLD19b bad SD APFS header\n"); return 0;
++			if (sd_recover(&wide,&profile)) continue;
++            out("GOLD19b bad SD APFS header\n"); return 0;
+ 		}
+ 		done += (uint64_t)blocks * 512;
+ 		if ((done & ((64ull << 20) - 1)) == 0) {
+@@ -2221,9 +2229,9 @@
+ 		out_dec((uint32_t)(done / 1024 / 1024));
+ 		out(" MB in ");
+ 		out_dec((uint32_t)(el * 1000 / dbg_freq()));
+-		out(" ms\n");
+-	}
+-	return done;
++        out(" ms incl tuning; SDF final=");out_dec(profile);out(" KiB/s=");out_dec(el?(done/1024)*dbg_freq()/el:0);out("\n");
++    }
++    return done;
+ }
+ 
+ #include "gold16_probe.h"
+@@ -2389,7 +2397,7 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD19b SD->RAM: return by 840s, watcher 870s including preload\n");
++	out("GOLD19b-SDF SD->RAM: return by 840s, watcher 870s including preload\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();

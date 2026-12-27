@@ -1,0 +1,40 @@
+--- 
++++ 
+@@ -2163,6 +2163,7 @@
+ #include "gold17_power.h"
+ #include "mfg0.h"
+ #include "gpu19.h"
++#include "power44.h"
+ 
+ static void __attribute__((noreturn)) run_xnu(void)
+ {
+@@ -2322,7 +2323,7 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD43-SDROOT p2 read-only: return by 840s, watcher 870s\n");
++	out("GOLD44-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();
+@@ -2338,6 +2339,11 @@
+ 		plog_flush(); reset_board();
+ 	}
+ 	
++#if defined(GOLD44_ISOLATED) && GOLD44_ISOLATED
++    if(sampled && g18_rail_ok() && gold_elapsed()<60){
++        if(!board44()){out("G44 state changed; returning to Android\n");plog_flush();reset_board();}
++    }else out("G44 rail or time guard refused setup\n");
++#endif
+ 	int gold23_gpu=0;
+     out("G36 sd0 APFS system; archive off\n");
+     if (sampled && g17_probe("after SD") && gold_elapsed()<800) {
+@@ -2487,7 +2493,7 @@
+ 	if (left >= 100) *digits++ = '0' + left / 100;
+ 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+ 	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD43 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
++	out("GOLD44 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+ 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	plog_flush();
+ 	out("Jumping to XNU...\n");

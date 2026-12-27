@@ -1,0 +1,77 @@
+--- 
++++ 
+@@ -1,4 +1,4 @@
+-/* Gold MT6833: KPD matrix 0 and MT6359-family TOPSTATUS. Only VIBR enable is touched if the inherited voltage is correct. */
++/* Gold MT6833: KPD matrix 0 and MT6359-family TOPSTATUS. VIBR uses the board selector only for a bounded pulse. */
+ #include <kern/clock.h>
+ #include <kern/thread.h>
+ #include <libkern/libkern.h>
+@@ -63,29 +63,41 @@
+     if(dsi41==(vm_offset_t)-1)dsi41=0;
+ }
+ 
+-/* Exactly one bounded, optional tactile test per boot on first volume-down.
+- * MT6359P: no selector, clock, reset, or charger writes. Only this thread owns PMIF. */
++/* gold_vib=2, MT6359P only. The Android regulator-vibrator board profile specifies 3.0V.
++ * Change the selector only when disabled, restore it after verifying the output is off. */
+ static bool pulse37;
+ static unsigned hits41,cool41;
+-static bool set37(unsigned val){
+-    if(val>1 || !wait_wrap(0))return false;
+-    wrap_cmd(0x884,val&65535);wrap_cmd(0x880,(1u<<29)|0x1d52u);
+-    delay(50);return wait_wrap(0);
++static bool write44(unsigned reg,unsigned value){
++    if(!((reg==0x1d52 && value<=1) || (reg==0x1fae && (value==0x900 || value==0xb00))))return false;
++    if(!wait_wrap(0))return false;
++    wrap_cmd(0x884,value);wrap_cmd(0x880,(1u<<29)|reg);delay(60);
++    unsigned verify=0;
++    return wait_wrap(0) && sample_pmic(reg,&verify) && verify==value;
++}
++static bool rail44(unsigned wanted){
++    for(unsigned i=0;i<20;i++){
++        unsigned m=0;if(!sample_pmic(0x1d56,&m)||m==65535)return false;
++        if((m&1)==wanted)return true;
++        delay(100);
++    }return false;
+ }
+ static void vibr37(void){
+-    unsigned sel=0,old=0,mon=0,check=0;
++    unsigned sel=0,en=0,id=0;
+     pulse37=false;
+-    if(!sample_pmic(0x1fae,&sel)||!sample_pmic(0x1d52,&old)||!sample_pmic(0x1d56,&mon)||
+-       (sel!=0x900 && sel!=0xb00) || old!=0 || mon==65535 || (mon&1)){
+-        redwood_host_keep_add("G37 VIBR skip sel=%x en=%x mon=%x",sel,old,mon);return;
+-    }
+-    bool on=set37(1) && sample_pmic(0x1d52,&check) && check==1;
+-    if(on)delay(20000);
+-    bool off=false;
+-    for(unsigned i=0;i<3 && !off;i++)off=set37(0)&&sample_pmic(0x1d52,&check)&&check==0;
+-    hits41++;cool41=50;
+-    pulse37=on && off && hits41<12;
+-    redwood_host_keep_add("G41 VIBR id=%u sel=%x on=%u off=%u",hits41,sel,on?1u:0u,off?1u:0u);
++    if(!sample_pmic(8,&id)||id!=0x5930||!sample_pmic(0x1fae,&sel)||!sample_pmic(0x1d52,&en)||
++       (sel!=0x900 && sel!=0xb00)||en||!rail44(0)){
++        redwood_host_keep_add("G44 motor skip id=%x sel=%x en=%x",id,sel,en);return;
++    }
++    bool selected=sel==0xb00 || write44(0x1fae,0xb00);
++    bool on=false,live=false,off=false,restored=false;
++    if(selected){
++        on=write44(0x1d52,1);live=on && rail44(1);
++        if(live)IOSleep(hits41==0?80:45);
++    }
++    for(unsigned j=0;j<3 && !off;j++)off=write44(0x1d52,0)&&rail44(0);
++    if(off)restored=sel==0xb00 || write44(0x1fae,sel);
++    hits41++;cool41=65;pulse37=live && off && restored && hits41<6;
++    redwood_host_keep_add("G44 motor #%u orig=%x set3v=%u enable=%u monitor=%u off=%u restored=%u",hits41,sel,selected?1u:0u,on?1u:0u,live?1u:0u,off?1u:0u,restored?1u:0u);
+ }
+ static void key34(struct debounce34 *s,unsigned button,bool pressed){
+     /* Do not synthesize a press from a stuck line or a key held during boot. */
+@@ -159,7 +171,7 @@
+     int use_rtc=0;
+     if(pm && PE_parse_boot_argn("gold_rtc",&use_rtc,sizeof(use_rtc)) && use_rtc==1)setclock38();
+     int requested=0;unsigned sel=0,en=0;
+-    /* gold_vib=0: no motor access, 1: inspect only, 2: one guarded key pulse. */
++    /* gold_vib=0: no motor access, 1: inspect only, 2: up to six regulated pulses. */
+     pulse37=false;
+     if(pm && PE_parse_boot_argn("gold_vib",&requested,sizeof(requested)) && (requested==1 || requested==2)){
+         unsigned mon=0;

@@ -1,0 +1,23 @@
+--- /home/builder/hakios/gold-hakios/sdfast.xktN7Pch/gpu19.h	2026-12-25 18:33:41.598774256 +0800
++++ gpu19.h	2026-12-25 20:16:37.418982404 +0800
+@@ -80,6 +80,7 @@
+     struct g16_state s;g16_take(&s);
+     return !g16_blocked(&s) && s.pcw==0x20f0000 && s.mux==0x1070000 && rd32(G19_WAY)==(initial|0x800u);
+ }
++#include "job20.h"
+ /* A negative result requires a warm reset, never XNU entry. */
+ static int g19_probe(void)
+ {
+@@ -111,6 +112,12 @@
+                     identified=sh==5 && (tiler&1) && (l2&1) && (as&1) && (js&3)==3 && mmu!=~0u && mmu;
+                 }
+                 out("\n");plog_flush();
++                if (identified && id==0x90930010 && rd32(G16_GPU+0x14)==0x2830 &&
++                    rd32(G16_GPU+0x18)==0xff && rd32(G16_GPU+0x1c)==7 &&
++                    rd32(G16_GPU+0x110)==1 && rd32(G16_GPU+0x120)==1 &&
++                    !rd32(G16_GPU+0x104) && !rd32(G16_GPU+0x114) && !rd32(G16_GPU+0x124)) {
++                    if(j20_run(way)<0){out("G20 stop: no confirmed quiescence; reset\n");plog_flush();return -1;}
++                } else out("G20 skip: capability mismatch\n");
+             }
+             if(cg&1){g19_write(G16_CFG+4,1);if(!g19_wait(G16_CFG,1,1))return -1;}
+         }

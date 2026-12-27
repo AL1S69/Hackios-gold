@@ -1,0 +1,15 @@
+--- 
++++ 
+@@ -2188,6 +2188,12 @@
+                 usleep(50000);
+             }
+         }
++        unsigned g32=0;
++        if(gate==1){size_t size32=sizeof(g32);if(sysctlbyname("kern.redwood.gold32_mode",&g32,&size32,NULL,0)||size32!=sizeof(g32)||g32>3)gate=2;}
++        if(gate==1) {
++            char mode32[2]={(char)('0'+g32),0};if(setenv("GOLD32_MODE",mode32,1))gate=2;
++        }
++        gold_note("G32 desktop mode=%u gate=%u",g32,gate);
+         if(gate==1) {
+             setenv("PAN_MESA_DEBUG","linear,nocache,noafbc,nocrc",1);
+             unsetenv("LIBGL_ALWAYS_SOFTWARE");unsetenv("GALLIUM_DRIVER");setenv("OSMESA_SOFTWARE","0",1);

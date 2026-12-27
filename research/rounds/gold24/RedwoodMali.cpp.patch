@@ -1,0 +1,27 @@
+--- /work/gold/gold24/RedwoodMali.cpp	2026-12-26 00:08:42.566356300 +0800
++++ RedwoodMali.cpp	2026-12-26 00:12:03.979329839 +0800
+@@ -455,7 +455,7 @@
+ 	if(fRole==1 && gold23_gate==0) {
+         
+         gold23_gate=(fSubmits && gold23_retired==3 && !fFailed && gold23_triangle_ok())?1:2;
+-        redwood_host_keep_add("G23 triangle closed gate=%u slots=%u",gold23_gate,gold23_retired);
++        redwood_host_keep_add("G24 triangle closed gate=%u slots=%u",gold23_gate,gold23_retired);
+     }
+     if (fSubmits != 0) {
+ 		IOLog("RedwoodMali: a client goes after %u job chains, %u of them unfinished\n", fSubmits, fFailed);
+@@ -596,7 +596,14 @@
+ 				}
+ 			}
+ 		}
+-		r.submit.jc = seq;
++		/* On G57 JM a userspace readback must not overtake the fragment chain.
++         * Worker completion does not require this client's IOLock. */
++        if (!seq || !redwood_mali_wait(seq, 1500000000ull) || gold23_gate==2) {
++            fFailed++; gold23_gate=2; ret=kIOReturnError;
++            if(fFailed==1)redwood_host_keep_add("G24 submit incomplete role=%d",fRole);
++        }
++        __asm__ volatile("dsb sy" ::: "memory");
++        r.submit.jc = seq;
+ 		break;
+ 	}
+ 	case kRedwoodSurface:

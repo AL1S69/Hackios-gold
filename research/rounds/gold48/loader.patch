@@ -1,0 +1,63 @@
+--- 
++++ 
+@@ -2322,7 +2322,7 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD47-SDROOT p2 read-only: return by 840s, watcher 870s\n");
++	out("GOLD48-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();
+@@ -2487,7 +2487,7 @@
+ 	if (left >= 100) *digits++ = '0' + left / 100;
+ 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+ 	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD47 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
++	out("GOLD48 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+ 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	plog_flush();
+ 	out("Jumping to XNU...\n");
+@@ -3140,32 +3140,7 @@
+ 	return found;
+ }
+ 
+-static int xnu_requested(void)
+-{
+-	return pmsg_take(boot_xnu_flag, sizeof(boot_xnu_flag) - 1);
+-}
+-
+-static int boot_choice(void)
+-{
+-	int xnu = MENU_DEFAULT_XNU || xnu_requested();
+-	uint64_t screen = fbc.base;
+-
+-	fbc.base = 0;
+-	dbg_puts(xnu ? "boot: Darwin / XNU (requested)\n" : "boot: Android\n");
+-	fbc.base = screen;
+-	fb_rect(0, 600, PANEL_W, 160, 0xff000000u);
+-	fbc.scale = 3;
+-	fbc.x = 48;
+-	fbc.y = 640;
+-	fbc.fg = xnu ? 0xff40ff40u : 0xffffffffu;
+-	for (const char *c = xnu ? "Booting Darwin / XNU" : "Booting Android"; *c; c++) {
+-		fbcon_putc(*c);
+-	}
+-	fbc.scale = 1;
+-	fbc.fg = 0xffffffffu;
+-	dbg_delay_ms(1000);
+-	return xnu;
+-}
++#include "menu.h"
+ 
+ #if GPU_PROBE
+ #include "mtkpwrap.h"
+@@ -3563,7 +3538,7 @@
+ 	fbc.x = 0;
+ 	fbc.y = fbc.top = 0;
+ 	fbc.fg = 0xff40ff40u;
+-	out("== mtkloader: Darwin/XNU on X6826B (MT6768) ==\n");
++	out("== mtkloader: Darwin/XNU on Redmi Note 13 5G (MT6833) ==\n");
+ 	fbc.fg = 0xffffffffu;
+ 	out("LK dtb ");
+ 	out_hex(dtb);

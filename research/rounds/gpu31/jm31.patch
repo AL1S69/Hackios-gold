@@ -1,0 +1,19 @@
+--- 
++++ 
+@@ -42,7 +42,7 @@
+ static volatile const uint32_t *g27_ctx,*g27_heap,*g27_vertex,*g27_fragment;
+ static unsigned gold_seq;
+ static void gold_log(const char *msg) {
+-   if(getenv("GOLD25_TRACE") && gold_seq++<40)
++   if(getenv("GOLD25_TRACE") && gold_seq++<75)
+       sysctlbyname("kern.redwood.host_keep",NULL,NULL,(void *)msg,strlen(msg));
+ }
+ 
+@@ -1006,6 +1006,7 @@
+    jm_emit_malloc_vertex_job(batch, info, draw, secondary_shader, tiler.cpu);
+    if(getenv("GOLD25_TRACE")) {
+       const uint32_t *j=tiler.cpu;g27_vertex=j;char l[192];
++      snprintf(l,sizeof(l),"G31 draw flags=%x mask=%x rt=%x z=%x/%x blend=%x zs=%x alloc=%x fau=%x/%x",j[32],j[33]&65535,(j[33]>>16)&255,j[38],j[39],j[44],j[42],j[13],j[65],j[49]);gold_log(l);
+       snprintf(l,sizeof(l),"G25 VS tiler=%x:%08x count=%u scissor=%x/%x vs=%x fs=%x varying=%x prim=%x",j[15],j[14],j[11],j[26],j[27],j[74],j[58],j[90],j[8]);gold_log(l);
+    }
+ 

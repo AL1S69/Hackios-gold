@@ -1,0 +1,41 @@
+--- 
++++ 
+@@ -1293,7 +1293,7 @@
+ 
+ 	fd = open(DEVICE, O_RDWR, 0);
+ 	if (fd < 0) {
+-		printf("var_store: %s cannot be written (%s): nothing would be saved\n", DEVICE,
++		gv_note("G28 VAR watch open failed");printf("var_store: %s cannot be written (%s): nothing would be saved\n", DEVICE,
+ 		    strerror(errno));
+ 		return 0;
+ 	}
+@@ -1385,9 +1385,10 @@
+ 	const char *what = argc > 1 ? argv[1] : "show";
+ 	int ok;
+ 
+-	(void)envp;
++	environ=envp;
+ 	crc_init();
+ 	if (!boot_arg_is("goldvar","1"))return 0;
++    gv_note(!strcmp(what,"load")?"G28 VAR argv=load":!strcmp(what,"watch")?"G28 VAR argv=watch":"G28 VAR unexpected argv");
+     if (strcmp(what, "stamp") == 0) {
+ 		return stamp(argc > 2 ? argv[2] : "/private/var/redwood-stamp") ? 0 : 1;
+ 	}
+@@ -1417,7 +1418,7 @@
+ 	}
+ 	fd = open(DEVICE, strcmp(what, "load") == 0 || strcmp(what, "show") == 0 ? O_RDONLY : O_RDWR, 0);
+ 	if (fd < 0) {
+-		printf("var_store: %s: %s (SD archive unavailable)\n", DEVICE,
++		gv_note("G28 VAR load open failed");printf("var_store: %s: %s (SD archive unavailable)\n", DEVICE,
+ 		    strerror(errno));
+ 		return 1;
+ 	}
+@@ -1428,7 +1429,7 @@
+ 		ok = load();
+         if(ok && gv_load_ok){
+             int marker=open(GV_READY,O_WRONLY|O_CREAT|O_EXCL,0600);
+-            if(marker>=0){close(marker);gv_note("G27 VAR load complete; saves enabled");}
++            if(marker<0)gv_note("G28 VAR marker error");if(marker>=0){close(marker);gv_note("G27 VAR load complete; saves enabled");}
+         } else gv_note("G27 VAR restore incomplete; no autosave");
+ 	} else if (strcmp(what, "erase") == 0) {
+ 		ok = 0;        /* a write like any other: the claim first */

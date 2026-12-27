@@ -1,0 +1,15 @@
+--- 
++++ 
+@@ -567,7 +567,11 @@
+ {
+ 	uint32_t arg = 0;
+ 
+-	gpio = ml_io_map(GPIO_PHYS, GPIO_SIZE);
++	if(PE_parse_boot_argn("gold_keys",&arg,sizeof(arg)) && arg==1){
++        printf("G37 gold: skip Xaga RT4831/TFA9873, keep inherited panel brightness and audio pins\n");
++        return;
++    }
++    gpio = ml_io_map(GPIO_PHYS, GPIO_SIZE);
+ 	if (gpio == 0) {
+ 		printf("backlight: GPIO block could not be mapped\n");
+ 		return;

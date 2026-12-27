@@ -1,0 +1,49 @@
+--- 
++++ 
+@@ -1132,10 +1132,12 @@
+ static inline uint32_t
+ blend(uint32_t a, uint32_t b, uint32_t w)
+ {
+-	uint32_t rb = ((a & 0xff00ff) * (256 - w) + (b & 0xff00ff) * w) >> 8 & 0xff00ff;
+-	uint32_t ga = ((a >> 8 & 0xff00ff) * (256 - w) + (b >> 8 & 0xff00ff) * w) & 0xff00ff00;
+-
+-	return rb | ga;
++    /* One multiply for four independent 16-bit lanes, scalar AArch64. */
++    const uint64_t mask=0x00ff00ff00ff00ffULL;
++    uint64_t x=((uint64_t)a | ((uint64_t)a<<24))&mask;
++    uint64_t y=((uint64_t)b | ((uint64_t)b<<24))&mask;
++    uint64_t v=(((x<<8)+(y-x)*w)>>8)&mask;
++    return (uint32_t)(v | (v>>24));
+ }
+ 
+ /*
+@@ -1201,7 +1203,7 @@
+ 				for (uint32_t c = first; c <= last; c++) {
+ 					uint32_t a = upper[c], b = lower[c];
+ 
+-					mixed[c] = blend(a, b, weight);           /* (most of a screen is the same as next to it) */
++					mixed[c] = (a==b) ? a : blend(a, b, weight);           /* (most of a screen is the same as next to it) */
+ 				}
+ 				from = blendRow;
+ 			}
+@@ -1230,7 +1232,8 @@
+ 			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {
+ 				uint32_t c = column[i], w = weights[i], a = from[c];
+ 
+-				out[i] = blend(a, from[c + (w != 0)], w);
++				uint32_t b = from[c + (w != 0)];
++                out[i] = (a==b) ? a : blend(a,b,w);
+ 			}
+ 		} else {
+ 			for (int32_t x = cx0; x < cx1; x++) {
+@@ -1843,8 +1846,8 @@
+ 		static unsigned measured;
+ 
+         static unsigned g34reports;
+-        if (fStatFrames && nanos && g34reports++<80) {
+-            redwood_host_keep_add("G35 frames=%u ms=%u fps10=%u draw_us=%u wait_gpu_us=%u late=%u dropped=%u workers=%u",
++        if (fStatFrames && nanos && g34reports++<150) {
++            redwood_host_keep_add("G37 frames=%u ms=%u fps10=%u draw_us=%u wait_gpu_us=%u late=%u dropped=%u workers=%u",
+                 fStatFrames,(unsigned)(nanos/1000000ull),(unsigned)(fStatFrames*10000000000ull/nanos),
+                 (unsigned)(drawing/fStatFrames/1000),(unsigned)(waiting/fStatFrames/1000),fStatSwapsLate,fStatLost,fThreads);
+         }

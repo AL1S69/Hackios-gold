@@ -1,0 +1,60 @@
+--- 
++++ 
+@@ -1201,7 +1201,7 @@
+ 				for (uint32_t c = first; c <= last; c++) {
+ 					uint32_t a = upper[c], b = lower[c];
+ 
+-					mixed[c] = a == b ? a : blend(a, b, weight);           /* (most of a screen is the same as next to it) */
++					mixed[c] = blend(a, b, weight);           /* (most of a screen is the same as next to it) */
+ 				}
+ 				from = blendRow;
+ 			}
+@@ -1230,7 +1230,7 @@
+ 			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {
+ 				uint32_t c = column[i], w = weights[i], a = from[c];
+ 
+-				out[i] = w == 0 || a == from[c + 1] ? a : blend(a, from[c + 1], w);
++				out[i] = blend(a, from[c + (w != 0)], w);
+ 			}
+ 		} else {
+ 			for (int32_t x = cx0; x < cx1; x++) {
+@@ -1677,22 +1677,14 @@
+ 	fStatWaiting += mach_absolute_time() - began;
+ 	began = ready = mach_absolute_time();
+ 	if (gOnTheBeat) {
+-		uint64_t period, aim, next;
+-
+-		nanoseconds_to_absolutetime(NSEC_PER_SEC / refreshHz(), &period);
+-		aim = period * 3 / 8;
+-		next = fReady;
+-		fReady = began;
+-		if (fBeat == 0 || began - next > period * 3 / 2) {
+-			fBeat = began;
+-		} else {
+-			for (next = fBeat + period; next < began; next += period) {
+-			}
+-			if (next - began > aim) {
+-				next -= (next - began - aim) / 8;
+-			} else {
+-				next += (aim - (next - began)) / 8;
+-			}
++        uint64_t period, next;
++        nanoseconds_to_absolutetime(NSEC_PER_SEC / refreshHz(), &period);
++        next = fBeat + period;
++        fReady = began;
++        /* Already late: present now instead of slipping to the following beat. */
++        if (!fBeat || next <= began || next - began > period) {
++            fBeat = began;
++        } else {
+ 			clock_delay_until(next);
+ 			fBeat = next;
+ 			fStatOnBeat++;
+@@ -1852,7 +1844,7 @@
+ 
+         static unsigned g34reports;
+         if (fStatFrames && nanos && g34reports++<80) {
+-            redwood_host_keep_add("G34 frames=%u ms=%u fps10=%u draw_us=%u wait_gpu_us=%u late=%u dropped=%u workers=%u",
++            redwood_host_keep_add("G35 frames=%u ms=%u fps10=%u draw_us=%u wait_gpu_us=%u late=%u dropped=%u workers=%u",
+                 fStatFrames,(unsigned)(nanos/1000000ull),(unsigned)(fStatFrames*10000000000ull/nanos),
+                 (unsigned)(drawing/fStatFrames/1000),(unsigned)(waiting/fStatFrames/1000),fStatSwapsLate,fStatLost,fThreads);
+         }

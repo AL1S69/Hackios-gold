@@ -1,0 +1,76 @@
+--- 
++++ 
+@@ -1,6 +1,7 @@
+ /*
+  * libredwood-sb.dylib: code of ours inside SpringBoard (see inject.c for how it gets there).
+  *
++ *   - GOLD46 opt-in haptic bridge: HID event dispatch queues a finite motor request.
+  *   - The phone is "activated". SpringBoard asks mobileactivationd, which is not running (and
+  *     could not talk to Apple anyway); without an answer it treats the device as bricked and
+  *     shows the first-boot setup ("hello") instead of the lock screen.
+@@ -164,6 +165,57 @@
+ 	xaga_original_gesture_state(self, cmd, state);
+ }
+ 
++/* GOLD46: only after opt-in, turn a small set of native HID events into finite
++ * ramp requests. The original event dispatch always runs first. No event synthesis. */
++static int gold_fd46 = -1;
++static unsigned gold_count46;
++static void gold_send46(const char *src)
++{
++    int on = 0; size_t size = sizeof(on);
++    if (sysctlbyname("kern.redwood.haptic_boot", &on, &size, NULL, 0) || on != 1) return;
++    int fd = __atomic_load_n(&gold_fd46, __ATOMIC_ACQUIRE);
++    if (fd < 0 || gold_count46 >= 6) return;
++    unsigned char req[2] = { 0xaa, 1 };
++    if (write(fd, req, sizeof(req)) == (ssize_t)sizeof(req) && ++gold_count46 <= 6)
++        gold_note("G46 system haptic node write=%u source=%s", gold_count46, src);
++}
++static void gold_dispatch46(id self)
++{
++    if (self == nil || self == Nil) return;
++    Class event_class = objc_getClass("IOHIDEvent");
++    if (event_class == Nil || !class_respondsToSelector(object_getClass(self), sel_registerName("type"))) return;
++    SEL is_kind = sel_registerName("isKindOfClass:");
++    if (!((BOOL (*)(id, SEL, Class))objc_msgSend)(self, is_kind, event_class)) return;
++    int event_type = ((int (*)(id, SEL))objc_msgSend)(self, sel_registerName("type"));
++    SEL v = sel_registerName("value");
++    if (class_respondsToSelector(object_getClass(self), v) && ((int (*)(id,SEL))objc_msgSend)(self,v) == 0) return;
++    SEL kb = sel_registerName("isKeyboardEvent");
++    if (class_respondsToSelector(object_getClass(self), kb) && ((BOOL (*)(id,SEL))objc_msgSend)(self,kb)) {
++        gold_send46("keyboard");
++        return;
++    }
++    if (event_type == 12) gold_send46("system");
++}
++static void (*original_dispatch46)(id, SEL, id);
++static void hooked_dispatch46(id self, SEL cmd, id ev)
++{
++    original_dispatch46(self, cmd, ev);
++    gold_dispatch46(ev);
++}
++static void install_gold46(void)
++{
++    int on = 0; size_t size = sizeof(on);
++    if (sysctlbyname("kern.redwood.haptic_boot", &on, &size, NULL, 0) || on != 1) return;
++    int fd = open("/dev/redwood-haptic-motor", O_WRONLY | O_CLOEXEC);
++    if (fd < 0) { gold_note("G46 haptic device not ready errno=%d", errno); return; }
++    __atomic_store_n(&gold_fd46, fd, __ATOMIC_RELEASE);
++    Class cls = objc_getClass("IOHIDEventSystem");
++    Method m = cls == Nil ? NULL : class_getInstanceMethod(cls, sel_registerName("dispatchEvent:"));
++    if (m == NULL) { gold_note("G46 dispatchEvent hook unavailable"); return; }
++    original_dispatch46 = (void (*)(id, SEL, id))method_getImplementation(m);
++    method_setImplementation(m, (IMP)hooked_dispatch46);
++    gold_note("G46 dispatchEvent hook installed");
++}
+ static void
+ install_xaga_haptic_hook(void)
+ {
+@@ -1862,6 +1914,7 @@
+ 	profile_if_asked();
+ 	wallpaper_any_screen_class();
+ 	install_xaga_haptic_hook();
++	install_gold46();
+ 	activation = replace_method("SBLockdownManager", "_setupActivationState", 0x1c4bc8dfcUL, (IMP)setup_activation_state);
+ 	original_set_setup_required_reason = (void (*)(id, SEL, long))replace_method("SBSetupManager",
+ 	    "_setSetupRequiredReason:", 0x1c4cdd3a4UL, (IMP)set_setup_required_reason);

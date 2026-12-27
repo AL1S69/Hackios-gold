@@ -1,0 +1,35 @@
+--- 
++++ 
+@@ -133,11 +133,11 @@
+ /* MT6833 panel remains in LK mode. Only the iOS 20F66 software cadence
+  * is selected here; check each original function before replacing it.
+  * Slot signatures from lizi600jin/hakios-xaga, tree/userland/src/inject.c. */
+-static double gold_period(void *display){(void)display;return 1.0/60.0;}
++static double gold_period(void *display){(void)display;return 1.0/90.0;}
+ static uint32_t gold_quantum(void *display){(void)display;return 1;}
+ static void gold_cadence(void){
+-    setenv("CA_HEARTBEAT_RATE","60",1);
+-    setenv("CA_MINIMUM_FRAME_DURATION","0p0166667",1);
++    setenv("CA_HEARTBEAT_RATE","90",1);
++    setenv("CA_MINIMUM_FRAME_DURATION","0p0111111",1);
+     setenv("CA_ENABLE_ALL_FRAME_RATES","1",1);
+     setenv("CA_ENABLE_REDUCED_SERVER_VSYNC_RENDER","0",1);
+     setenv("CA_DISABLE_APT","1",1);
+@@ -148,7 +148,7 @@
+     if(matches==31)for(unsigned i=0;i<5;i++){
+         if(replace_virtual("gold34 cadence",VSLOT(VT_APPLE_CLCD_DISPLAY,off[i]),orig[i],i<3?(void*)gold_period:(void*)gold_quantum))installed|=1u<<i;
+     }
+-    gold_note("G34 target=60 matched=%x installed=%x",matches,installed);
++    gold_note("G35 target=90 matched=%x installed=%x",matches,installed);
+ }
+ static int (*orig_is_ready)(void *display);
+ static int (*orig_ignore_update_p)(void *display, void *update);
+@@ -2214,7 +2214,7 @@
+             char mode32[2]={(char)('0'+g32),0};if(setenv("GOLD32_MODE",mode32,1))gate=2;
+         }
+         gold_note("G32 desktop mode=%u gate=%u",g32,gate);
+-        if(gate==1 && strstr(arguments," gold_hz=60 "))gold_cadence();
++        if(gate==1 && strstr(arguments," gold_hz=90 "))gold_cadence();
+         if(gate==1) {
+             setenv("PAN_MESA_DEBUG","linear,nocache,noafbc,nocrc",1);
+             unsetenv("LIBGL_ALWAYS_SOFTWARE");unsetenv("GALLIUM_DRIVER");setenv("OSMESA_SOFTWARE","0",1);

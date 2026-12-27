@@ -1,0 +1,120 @@
+--- /home/builder/hakios/gold-hakios/gold18.d49swsZe/mtkloader.c	2026-12-20 14:17:46.667996671 +0800
++++ mtkloader.c	2026-12-20 15:26:44.821835565 +0800
+@@ -1866,7 +1866,7 @@
+ 	dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	fbc.base = 0;
+ 	marker_set(MARK_DONE);
+-	dbg_puts("\nGOLD18 watcher 870s: ");
++	dbg_puts("\nGOLD19 watcher 870s: ");
+ 	if (gold_entered && xsyms.log && xsyms.log_len) {
+ 		dbg_puts("XNU head + recent ring\n");
+ 		const volatile char *log = (const volatile char *)kva_to_pa(xsyms.log);
+@@ -1886,7 +1886,7 @@
+ 		plog_flush();
+ 		save_host_keep(&xsyms);
+ 	} else dbg_puts("preload/setup stalled or no XNU log symbols\n");
+-	dbg_puts("GOLD18 reset\n");
++	dbg_puts("GOLD19 reset\n");
+ 	plog_flush();
+ 	reset_board();
+ }
+@@ -2111,7 +2111,7 @@
+  * assume the card and host switched together. Only retry once. */
+ static int gold_narrow(void)
+ {
+-    out("GOLD18 SD reidentify 1-bit\n");
++    out("GOLD19 SD reidentify 1-bit\n");
+     sd_wr(SDC_CFG, sd_rd(SDC_CFG) & ~SDC_CFG_BUSWIDTH);
+     sd_reset_hw();
+     sd_fifo_clr();
+@@ -2162,11 +2162,11 @@
+ 	if (!sdh.block_addressed || (sdh.capacity_sectors &&
+ 	    sdh.capacity_sectors < SD_SYS_LBA + SD_SYS_BYTES / 512) ||
+ 	    !sd_read(SD_SYS_LBA, 8, ref) || ref[8] != 0x4253584e || ref[9] != 4096) {
+-		out("GOLD18 SD 1-bit reference/header failed\n"); return 0;
++		out("GOLD19 SD 1-bit reference/header failed\n"); return 0;
+ 	}
+ 	int wide = gold_wide() && sd_read(SD_SYS_LBA, 8, probe);
+ 	for (unsigned i=0; wide && i<1024; i++) if (ref[i] != probe[i]) wide=0;
+-	if (wide) out("GOLD18 SD 4-bit reference matched\n");
++	if (wide) out("GOLD19 SD 4-bit reference matched\n");
+ 	else if (!gold_narrow()) return 0;
+ 
+ 	out("sd: reading ");
+@@ -2204,7 +2204,7 @@
+ 			return 0;
+ 		}
+ 		if (!done && (rd32(SYSTEM_PA + 32) != 0x4253584e || rd32(SYSTEM_PA + 36) != 4096)) {
+-			out("GOLD18 bad SD APFS header\n"); return 0;
++			out("GOLD19 bad SD APFS header\n"); return 0;
+ 		}
+ 		done += (uint64_t)blocks * 512;
+ 		if ((done & ((64ull << 20) - 1)) == 0) {
+@@ -2229,6 +2229,7 @@
+ #include "gold16_probe.h"
+ #include "gold17_power.h"
+ #include "mfg0.h"
++#include "gpu19.h"
+ 
+ static void __attribute__((noreturn)) run_xnu(void)
+ {
+@@ -2388,12 +2389,12 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD18 SD->RAM: return by 840s, watcher 870s including preload\n");
++	out("GOLD19 SD->RAM: return by 840s, watcher 870s including preload\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();
+ 	if (!watcher_started || pi.ufs || rd_pa + rd_size > SYSTEM_PA) {
+-		out("GOLD18 unsafe setup or watcher unavailable; abort\n");
++		out("GOLD19 unsafe setup or watcher unavailable; abort\n");
+ 		plog_flush(); reset_board();
+ 	}
+ 	
+@@ -2401,13 +2402,15 @@
+ 	plog_flush();
+ 	uint64_t sys_size = load_system_from_sd();
+ 	if (!sys_size || gold_elapsed() >= 840) {
+-		out("GOLD18 SD preload failed or timed out; not booting small root\n");
++		out("GOLD19 SD preload failed or timed out; not booting small root\n");
+ 		plog_flush(); reset_board();
+ 	}
+ 	
+ 	if (sampled && g17_probe("after SD") && gold_elapsed()<800) {
+-        if (g18_cycle()<0) { plog_flush(); reset_board(); }
+-    } else out("G18 SKIP communication or time budget\n");
++        int result=g19_probe();
++        if (result<0) { out("G19 state uncertain or changed; warm reset to Android\n");plog_flush();reset_board(); }
++        out(result ? "G19 restored; softpipe\n" : "G19 skipped or unavailable; softpipe\n");
++    } else out("G19 SKIP communication or time budget\n");
+ 	plog_flush();
+ 	uint64_t sys_pa = sys_size ? SYSTEM_PA : 0;
+ 	uint64_t sys_span = (sys_size + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
+@@ -2523,7 +2526,7 @@
+         dbg_delay_ms(5);
+     }
+     good=good && mt6360_read(0x11,&en) && mt6360_read(0x15,&sel) && (en & MT6360_EN_BIT) && sel==0xd0;
+-    out("GOLD18 VTP LDO2 en="); out_hex(en);out(" sel=");out_hex(sel);
++    out("GOLD19 VTP LDO2 en="); out_hex(en);out(" sel=");out_hex(sel);
+     out(good ? " FT3683G probe enabled\n" : " VTP unconfirmed, touch disabled\n");
+     if (!good) {
+         for (unsigned k=0;k+13<sizeof(XNU_BOOT_ARGS);k++) {
+@@ -2544,14 +2547,14 @@
+ 	__asm__ volatile("dsb sy");
+ 	/* Last three characters are the build-time decimal placeholder 600. */
+ 	uint64_t elapsed = gold_elapsed();
+-	if (elapsed >= 840) { out("GOLD18 setup timeout\n"); plog_flush(); reset_board(); }
++	if (elapsed >= 840) { out("GOLD19 setup timeout\n"); plog_flush(); reset_board(); }
+ 	unsigned left = 840 - (unsigned)elapsed;
+ 	if (left > 600) left = 600;
+ 	char *digits = ba->commandLine + sizeof(XNU_BOOT_ARGS) - 4;
+ 	if (left >= 100) *digits++ = '0' + left / 100;
+ 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+ 	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD18 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
++	out("GOLD19 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+ 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	plog_flush();
+ 	out("Jumping to XNU...\n");

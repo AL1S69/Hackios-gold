@@ -1,0 +1,44 @@
+#!/bin/bash
+# LLVM's Mach-O linker in place of cctools' ld64. From oosexgang/hakios-xnu-kernel
+# (kernel/host/llvm/ld), adapted: ld64.lld wants -platform_version, takes aliases
+# one by one, and ignores -image_base/-segment_order/-static, so the kernel's link
+# renames two segments and place-kernel.py then moves the image to its address.
+for a in "$@"; do
+	case "$a" in
+	--hash-style=*|--build-id*|--eh-frame-hdr|-dynamic-linker*|--as-needed|--no-as-needed|elf*)
+		exec /usr/bin/ld "$@" ;;
+	esac
+done
+SCRIPT=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")
+HERE=$(cd "$(dirname "$SCRIPT")" && pwd)
+args=(-platform_version 2 "${XNU_SDK_VERSION:-16.5}" "${XNU_SDK_VERSION:-16.5}")
+out='' base='' headerpad=()
+while [ $# -gt 0 ]; do
+	case $1 in
+	-alias_list)
+		while read -r from to _; do
+			[ -n "$from" ] && args+=(-alias "$from" "$to")
+		done < "${2:?-alias_list needs a file}"
+		shift 2 ;;
+	-o) out=$2; shift 2 ;;
+	-image_base) base=$2; shift 2 ;;
+	-headerpad) headerpad=(-headerpad "$2"); shift 2 ;;
+	-segment_order) shift 2 ;;
+	-segaddr) shift 3 ;;
+	-static) shift ;;
+	*) args+=("$1"); shift ;;
+	esac
+done
+LLD=${XNU_CLANG_DIR:-/usr/lib/llvm-21/bin}/ld64.lld
+[ -x "$LLD" ] || LLD=$(command -v ld64.lld-21 || command -v ld64.lld)
+_resolved=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$LLD")
+_self=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$SCRIPT")
+if [ "$_resolved" = "$_self" ]; then
+	echo "ld wrapper: the linker it would call is itself ($LLD)" >&2
+	exit 1
+fi
+[ -n "$base" ] || exec "$LLD" "${args[@]}" "${headerpad[@]}" ${out:+-o "$out"}
+"$LLD" "${args[@]}" -headerpad 0x4000 -o "$out.lld" -no_fixup_chains \
+	-rename_segment __DATA __DATX -rename_segment __TEXT_EXEC __DATA \
+	-segprot __DATA r-x r-x -segprot __DATX rw- rw- || exit
+python3 "$HERE/place-kernel.py" "$out.lld" "$out" "$base" && rm -f "$out.lld"

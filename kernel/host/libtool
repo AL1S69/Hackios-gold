@@ -1,0 +1,11 @@
+#!/bin/bash
+# cctools libtool -> llvm-libtool-darwin, translating the flags the XNU build uses.
+args=()
+for a in "$@"; do
+	case "$a" in
+		-ca)     args+=(-static) ;;
+		*)       args+=("$a") ;;
+	esac
+done
+LT=$(command -v llvm-libtool-darwin || echo /usr/lib/llvm-21/bin/llvm-libtool-darwin)
+exec "$LT" "${args[@]}"

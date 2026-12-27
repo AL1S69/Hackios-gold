@@ -1,0 +1,53 @@
+--- 
++++ 
+@@ -41,8 +41,12 @@
+ static struct panfrost_batch *g27_batch;
+ static volatile const uint32_t *g27_ctx,*g27_heap,*g27_vertex,*g27_fragment;
+ static unsigned gold_seq;
++static unsigned gold32_mode(void) {
++   const char *p=getenv("GOLD32_MODE");
++   return p && p[0]>='0' && p[0]<='3' && !p[1] ? (unsigned)(p[0]-'0') : 0;
++}
+ static void gold_log(const char *msg) {
+-   if(getenv("GOLD25_TRACE") && gold_seq++<75)
++   if(getenv("GOLD25_TRACE") && gold_seq++<110)
+       sysctlbyname("kern.redwood.host_keep",NULL,NULL,(void *)msg,strlen(msg));
+ }
+ 
+@@ -456,6 +460,9 @@
+                                          batch->key.height,
+                                          dev->tiler_features.max_levels);
+ 
++      /* A/B the upstream dispersed four-level hierarchy vs all supported levels. */
++      if ((gold32_mode()&1) && max_levels==8 && MAX2(batch->key.width,batch->key.height)<=2048)
++         tiler.hierarchy_mask=0xaa;
+       tiler.fb_width = batch->key.width;
+       tiler.fb_height = batch->key.height;
+       tiler.heap = heap;
+@@ -604,6 +611,10 @@
+          cfg.allow_forward_pixel_to_kill =
+             pan_allow_forward_pixel_to_kill(ctx, fs);
+          cfg.allow_forward_pixel_to_be_killed = !fs->info.writes_global;
++         if (gold32_mode()&2) {
++            cfg.allow_forward_pixel_to_kill=false;
++            cfg.allow_forward_pixel_to_be_killed=false;
++         }
+ 
+          /* Mask of render targets that may be written. A render
+           * target may be written if the fragment shader writes
+@@ -640,6 +651,7 @@
+ 
+          cfg.overdraw_alpha0 = panfrost_overdraw_alpha(ctx, 0);
+          cfg.overdraw_alpha1 = panfrost_overdraw_alpha(ctx, 1);
++         if(gold32_mode()&2)cfg.overdraw_alpha0=cfg.overdraw_alpha1=false;
+ 
+          jm_emit_shader_env(batch, &cfg.shader, PIPE_SHADER_FRAGMENT,
+                             batch->rsd[PIPE_SHADER_FRAGMENT]);
+@@ -1006,6 +1018,7 @@
+    jm_emit_malloc_vertex_job(batch, info, draw, secondary_shader, tiler.cpu);
+    if(getenv("GOLD25_TRACE")) {
+       const uint32_t *j=tiler.cpu;g27_vertex=j;char l[192];
++      snprintf(l,sizeof(l),"G32 mode=%u instance=%x packet=%x heapmask=%x VSres=%x FAU=%x",gold32_mode(),j[12],j[34],g27_ctx?g27_ctx[2]:0,j[72],j[78]);gold_log(l);
+       snprintf(l,sizeof(l),"G31 draw flags=%x mask=%x rt=%x z=%x/%x blend=%x zs=%x alloc=%x fau=%x/%x",j[32],j[33]&65535,(j[33]>>16)&255,j[38],j[39],j[44],j[42],j[13],j[65],j[49]);gold_log(l);
+       snprintf(l,sizeof(l),"G25 VS tiler=%x:%08x count=%u scissor=%x/%x vs=%x fs=%x varying=%x prim=%x",j[15],j[14],j[11],j[26],j[27],j[74],j[58],j[90],j[8]);gold_log(l);
+    }

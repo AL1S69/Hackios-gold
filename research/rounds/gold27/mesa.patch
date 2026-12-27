@@ -1,0 +1,68 @@
+--- 
++++ 
+@@ -37,9 +37,12 @@
+ #include <sys/sysctl.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++/* Probe process only, one GL context, never enabled by the compositor. */
++static struct panfrost_batch *g27_batch;
++static volatile const uint32_t *g27_ctx,*g27_heap,*g27_vertex,*g27_fragment;
+ static unsigned gold_seq;
+ static void gold_log(const char *msg) {
+-   if(getenv("GOLD25_TRACE") && gold_seq++<20)
++   if(getenv("GOLD25_TRACE") && gold_seq++<40)
+       sysctlbyname("kern.redwood.host_keep",NULL,NULL,(void *)msg,strlen(msg));
+ }
+ 
+@@ -179,6 +182,12 @@
+       ret = 0;
+    else
+       ret = drmIoctl(panfrost_device_fd(dev), DRM_IOCTL_PANFROST_SUBMIT, &submit);
++   if(!ret && getenv("GOLD25_TRACE") && batch==g27_batch && g27_ctx && g27_heap && g27_vertex) {
++      char note[186];
++      snprintf(note,sizeof(note),"G27 post %s vstat=%x fstat=%x poly=%x:%08x mask=%x heap=%x/%x/%x",
++         (reqs&PANFROST_JD_REQ_FS)?"FS":"VS",g27_vertex[0],g27_fragment?g27_fragment[0]:0,
++         g27_ctx[1],g27_ctx[0],g27_ctx[2],g27_heap[2],g27_heap[4],g27_heap[6]);gold_log(note);
++   }
+    free(bo_handles);
+ 
+    if (ret)
+@@ -247,6 +256,7 @@
+    }
+ 
+ done:
++   if(getenv("GOLD25_TRACE") && g27_batch==batch){g27_batch=NULL;g27_heap=g27_ctx=g27_vertex=g27_fragment=NULL;}
+    if (has_tiler)
+       pthread_mutex_unlock(&dev->submit_lock);
+ 
+@@ -296,7 +306,7 @@
+ 
+    batch->jm.jobs.frag = transfer.gpu;
+    if(getenv("GOLD25_TRACE")) {
+-      const uint32_t *f=batch->framebuffer.cpu, *j=transfer.cpu;
++      const uint32_t *f=batch->framebuffer.cpu, *j=transfer.cpu;g27_fragment=j;
+       char l[164]; snprintf(l,sizeof(l),"G25 FS tiler=%x:%08x bounds=%x/%x size=%x rt=%x",f[15],f[14],j[8],j[9],f[8],f[33]);gold_log(l);
+    }
+ }
+@@ -434,10 +444,12 @@
+    }
+ 
+    uint64_t heap = t.gpu;
++   if(getenv("GOLD25_TRACE")){g27_batch=batch;g27_heap=t.cpu;g27_ctx=NULL;g27_vertex=NULL;g27_fragment=NULL;}
+    unsigned max_levels = dev->tiler_features.max_levels;
+    assert(max_levels >= 2);
+ 
+    t = pan_pool_alloc_desc(&batch->pool.base, TILER_CONTEXT);
++   if(getenv("GOLD25_TRACE"))g27_ctx=t.cpu;
+    pan_cast_and_pack(t.cpu, TILER_CONTEXT, tiler) {
+       tiler.hierarchy_mask =
+          pan_select_tiler_hierarchy_mask(batch->key.width,
+@@ -993,7 +1005,7 @@
+ 
+    jm_emit_malloc_vertex_job(batch, info, draw, secondary_shader, tiler.cpu);
+    if(getenv("GOLD25_TRACE")) {
+-      const uint32_t *j=tiler.cpu;char l[192];
++      const uint32_t *j=tiler.cpu;g27_vertex=j;char l[192];
+       snprintf(l,sizeof(l),"G25 VS tiler=%x:%08x count=%u scissor=%x/%x vs=%x fs=%x varying=%x prim=%x",j[15],j[14],j[11],j[26],j[27],j[74],j[58],j[90],j[8]);gold_log(l);
+    }
+ 

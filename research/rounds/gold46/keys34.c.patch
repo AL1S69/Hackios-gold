@@ -1,0 +1,70 @@
+--- 
++++ 
+@@ -6,6 +6,9 @@
+ #include <pexpert/pexpert.h>
+ #include <sys/redwood_input.h>
+ #include <sys/systm.h>
++#include <libkern/OSAtomic.h>
++#include <sys/conf.h>
++#include <miscfs/devfs/devfs.h>
+ extern vm_offset_t ml_io_map(vm_offset_t,vm_size_t);
+ extern void IOSleep(unsigned int);
+ extern void redwood_host_keep_add(const char *,...) __printflike(1,2);
+@@ -81,6 +84,16 @@
+         delay(100);
+     }return false;
+ }
++/* Finite, serialized haptic request; only PMIF key thread drains it. */
++static unsigned char haptic46_pending;
++static void haptic46_request(void)
++{
++    if (__atomic_load_n(&haptic46_pending,__ATOMIC_ACQUIRE)) return;
++    if (cool41 || hits41>=6) return;
++    if (!pulse37) return;
++    __atomic_store_n(&haptic46_pending,1u,__ATOMIC_RELEASE);
++}
++
+ static void vibr37(void){
+     unsigned sel=0,en=0,id=0;
+     pulse37=false;
+@@ -185,6 +198,9 @@
+     for(;;){
+         IOSleep(12);
+         if(cool41)cool41--;
++        if(__atomic_exchange_n(&haptic46_pending,0u,__ATOMIC_ACQ_REL) && pulse37 && !cool41 && hits41<6){
++            redwood_host_keep_add("G46 haptic pending -> PMIF");vibr37();
++        }
+         if(gk)key34(&keys[2],REDWOOD_BUTTON_VOLUME_DOWN,!(*(volatile uint16_t*)(gk+4)&1));
+         if(!pm)continue;
+         if(count==0 || count==12 || count%1200==0)gold35_sample();
+@@ -200,8 +216,30 @@
+         key34(&keys[1],REDWOOD_BUTTON_VOLUME_UP,!(top&8));
+     }
+ }
++
++/* Requests only come from a separate finite node. This 12 ms follower thread owns
++ * PMIF, and still owns every rail check, duration, restore and cooldown. */
++static int haptic46_node;
++static int haptic46_write(__unused dev_t dev,struct uio *uio,__unused int ioflag){
++    if(uio_resid(uio)!=2)return EINVAL;
++    unsigned char b[2];int e=uiomove((caddr_t)b,sizeof(b),uio);if(e)return e;
++    if(b[0]!=0xAA || b[1]!=0x01)return EINVAL;
++    haptic46_request();return 0;
++}
++static const struct cdevsw haptic46_cdevsw={
++    .d_open=NULL,.d_close=NULL,.d_read=eno_rdwrt,.d_write=haptic46_write,
++    .d_ioctl=eno_ioctl,.d_stop=eno_stop,.d_reset=eno_reset,.d_select=eno_select,
++    .d_mmap=eno_mmap,.d_strategy=eno_strat,.d_type=0
++};
++
+ void redwood_xaga_keys_init(void){
+     int on=0,board=0;thread_t th;
+     if(!PE_parse_boot_argn("gold_board",&board,sizeof(board)) || board!=6833)return;
++    if(__atomic_exchange_n(&haptic46_node,1,__ATOMIC_ACQ_REL)==0){
++        int major=cdevsw_add(-1,&haptic46_cdevsw);
++        if(major<0 || devfs_make_node(makedev(major,0),DEVFS_CHAR,UID_ROOT,GID_WHEEL,0666,"redwood-haptic-motor")==NULL){
++            haptic46_node=0;printf("G46 haptic device unavailable\n");
++        }else printf("G46 haptic device ready; bounded requests only\n");
++    }
+     if(PE_parse_boot_argn("gold_keys",&on,sizeof(on)) && on==1 && kernel_thread_start(keythread34,NULL,&th)==KERN_SUCCESS)thread_deallocate(th);
+ }

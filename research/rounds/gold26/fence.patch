@@ -1,0 +1,27 @@
+--- 
++++ 
+@@ -129,6 +129,24 @@
+    struct panfrost_device *dev = pan_device(ctx->base.screen);
+    int fd = -1, ret;
+ 
++#ifdef __APPLE__
++   /* Darwin has no Linux sync_file. Snapshot the completed G57 JM sequence (Zircon Darwin adaptation). */
++   if (dev->arch == 9 && dev->kmod.props.gpu_prod_id == 0x9093) {
++      int render = panfrost_device_fd(dev);
++      struct pipe_fence_handle *snapshot = calloc(1, sizeof(*snapshot));
++      if (!snapshot)
++         return NULL;
++      if (drmSyncobjCreate(render, 0, &snapshot->syncobj) ||
++          drmSyncobjTransfer(render, snapshot->syncobj, 0, ctx->syncobj, 0, 0)) {
++         if (snapshot->syncobj)
++            drmSyncobjDestroy(render, snapshot->syncobj);
++         free(snapshot);
++         return NULL;
++      }
++      pipe_reference_init(&snapshot->reference, 1);
++      return snapshot;
++   }
++#endif
+    /* Snapshot the last rendering out fence. We'd rather have another
+     * syncobj instead of a sync file, but this is all we get.
+     * (HandleToFD/FDToHandle just gives you another syncobj ID for the

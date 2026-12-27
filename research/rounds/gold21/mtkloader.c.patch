@@ -1,0 +1,31 @@
+--- 
++++ 
+@@ -1866,7 +1866,7 @@
+ 	dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	fbc.base = 0;
+ 	marker_set(MARK_DONE);
+-	dbg_puts("\nGOLD20 watcher 60s: ");
++	dbg_puts("\nGOLD21 watcher 60s: ");
+ 	if (gold_entered && xsyms.log && xsyms.log_len) {
+ 		dbg_puts("XNU head + recent ring\n");
+ 		const volatile char *log = (const volatile char *)kva_to_pa(xsyms.log);
+@@ -2397,16 +2397,16 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-    out("GOLD20 G57 standalone JM test; no SD preload; reset to Android\n");
++    out("GOLD21 G57 offscreen RGBA8 test; no SD preload; reset to Android\n");
+     marker_set(MARK_DONE);plog_flush();watcher_start();
+-    _Static_assert(SYSTEM_PA >= XNU_PHYS_BASE && SYSTEM_PA + 20480 <= XNU_PHYS_BASE + XNU_MEM_SIZE, "scratch outside DRAM");
++    _Static_assert(SYSTEM_PA >= XNU_PHYS_BASE && SYSTEM_PA + 28672 <= XNU_PHYS_BASE + XNU_MEM_SIZE, "scratch outside DRAM");
+     if(!watcher_started || pi.ufs || rd_pa>SYSTEM_PA || rd_size>SYSTEM_PA-rd_pa || gold_elapsed()>=45) {
+         out("G20 skip: timer or scratch\n");
+     } else if(g17_probe("JM preflight")) {
+         int rc=g19_probe();
+         out(rc<0?"G20 reset required by postcheck or abort\n":"G20 probe finished\n");
+     }
+-    out("G20 end; reset to Android\n");plog_flush();reset_board();
++    out("G21 end; reset to Android\n");plog_flush();reset_board();
+ }
+ 
+ #if MSDC_TEST

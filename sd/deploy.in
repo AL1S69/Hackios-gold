@@ -1,0 +1,87 @@
+#!/system/bin/sh
+# GOLD SD installer v1. External SD only. No backup, no reboot, no UFS writes.
+# Copy this entire file to /data/local/tmp/gold-ios-deploy.sh before unmounting the SD.
+set -eu
+umask 077
+export LC_ALL=C
+fail(){ echo "STOP: $*" >&2; exit 1; }
+case ${1:---check} in --check|--apply) mode=${1:---check};; *) fail 'use --check or --apply';; esac
+[ $# -le 1 ] || fail 'unexpected arguments'
+[ "$(id -u)" = 0 ] || fail 'root required'
+[ "$(getprop ro.product.device)" = gold ] && [ "$(getprop ro.board.platform)" = mt6833 ] || fail 'wrong phone'
+D=/dev/block/mmcblk0
+S=/sys/block/mmcblk0
+[ -b "$D" ] && [ ! -L "$D" ] && [ "$(cat "$S/device/type")" = SD ] || fail 'not the expected SD card'
+[ "$(cat "$S/size")" = 61067264 ] && [ "$(cat "$S/queue/logical_block_size")" = 512 ] && [ "$(cat "$S/ro")" = 0 ] || fail 'card size/sector/ro'
+[ "$(cat "$S/dev")" = 179:0 ] && [ "$(cat "$S/mmcblk0p1/dev")" = 179:1 ] || fail 'unexpected device numbers'
+for tool in sha256sum base64 gzip dd od tr wc cmp sync mktemp tail; do command -v "$tool" >/dev/null || fail "missing $tool";done
+T=$(mktemp -d /data/local/tmp/goldsd.XXXXXXXX) || fail 'temp dir'
+trap 'rm -f "$T/mbr" "$T/nx" "$T/boot" "$T/z" "$T/fat" "$T/zero" "$T/aux" "$T/check" "$T/table" "$T/label"; rmdir "$T"' EXIT
+hash(){ h=$(sha256sum "$1") || fail 'hash';printf '%s' "${h%% *}"; }
+readat(){ dd if="$D" of="$3" bs=512 skip="$1" count="$2" 2>/dev/null || fail "read $1";[ "$(wc -c < "$3")" -eq $((512*$2)) ] || fail "short read $1"; }
+hex(){ od -An -v -tx1 -j "$2" -N "$3" "$1" | tr -d '[:space:]'; }
+readat 0 1 "$T/mbr"
+entries=$(hex "$T/mbr" 446 66)
+if [ "$entries" = '@NEW@' ];then echo 'GOLD layout already present. No writes. Do not reformat.';exit 0;fi
+[ "$entries" = '@OLD@' ] || fail 'MBR differs from original survey'
+[ "$(cat "$S/mmcblk0p1/start")" = 2048 ] && [ "$(cat "$S/mmcblk0p1/size")" = 61065183 ] && [ ! -e "$S/mmcblk0p2" ] || fail 'partition layout changed'
+readat 1 1 "$T/check";[ "$(hex "$T/check" 0 8)" = 0000000000000000 ] || fail 'unexpected LBA1'
+readat 61067263 1 "$T/check";[ "$(hex "$T/check" 0 8)" = 0000000000000000 ] || fail 'unexpected card tail'
+readat 2048 1 "$T/boot"
+[ "$(hex "$T/boot" 11 29)" = 000240c6050200000000f800003f00ff0000080000dfc7a3031d1d0000 ] && [ "$(hex "$T/boot" 67 4)" = 6fcaec6c ] || fail 'original FAT32 geometry or UUID differs'
+readat 50331648 8 "$T/nx"
+[ "$(hex "$T/nx" 32 8)" = 4e58534200100000 ] || fail 'missing iOS NXSB'
+# Bound the declared container to the original loader window, using only 32-bit arithmetic.
+[ "$(hex "$T/nx" 43 5)" = 0000000000 ] || fail 'APFS too large'
+set -- $(od -An -tu1 -j 40 -N 3 "$T/nx"); [ $# = 3 ] || fail 'APFS size'
+blocks=$(($1+256*$2+65536*$3)); [ "$blocks" -gt 0 ] && [ "$blocks" -le 617077 ] || fail 'unexpected APFS length'
+[ "$0" = /data/local/tmp/gold-ios-deploy.sh ] || fail 'copy to /data/local/tmp/gold-ios-deploy.sh first'
+# Extract the two embedded payloads before issuing any disk write.
+tail -n +@LINE@ "$0" | base64 -d > "$T/z" || fail 'embedded data'
+[ "$(hash "$T/z")" = '@BUNDLEHASH@' ] || fail 'truncated installer'
+gzip -dc "$T/z" > "$T/aux" || fail 'unpack'
+dd if="$T/aux" of="$T/fat" bs=512 count=10368 2>/dev/null
+dd if="$T/aux" of="$T/z" bs=512 skip=10368 2>/dev/null
+[ "$(hash "$T/fat")" = '@FAT@' ] && [ "$(hash "$T/z")" = '@AUX@' ] || fail 'image checksum'
+dd if="$T/mbr" of="$T/table" bs=1 count=446 2>/dev/null
+printf '%s' '@ENTRY64@' | base64 -d >> "$T/table"
+[ "$(wc -c < "$T/table")" -eq 512 ] && [ "$(hex "$T/table" 446 66)" = '@NEW@' ] || fail 'new MBR'
+dd if=/dev/zero of="$T/zero" bs=4096 count=1 2>/dev/null
+printf 'GOLD-IOSDATA-v1\nA=41943040 B=46137344 SLOT=4194304 SYS=50331648 AUX=55574528\n' > "$T/label"
+dd if="$T/zero" bs=1 skip="$(wc -c < "$T/label")" 2>/dev/null >> "$T/label"
+[ "$(wc -c < "$T/label")" -eq 4096 ] || fail 'layout label'
+echo 'Verified original gold SD 6CEC-CA6F. Android FAT32 will be ERASED without backup.'
+echo 'New FAT32 ~20 GiB; p2=41943040..61065216; 2 x 2 GiB slots; existing system unchanged.'
+echo "APFS first block SHA256: $(hash "$T/nx")"
+if [ "$mode" != --apply ];then echo 'CHECK ONLY. Unmount SD in Android Settings first, then run with --apply.';exit 0;fi
+cid=$(cat "$S/device/cid");[ "${#cid}" -eq 32 ] || fail 'card identity unavailable'
+idle(){
+ [ "$(cat "$S/device/cid")" = "$cid" ] && [ "$(cat "$S/device/type")" = SD ] || fail 'card changed'
+ for m in /proc/1/mountinfo /proc/self/mountinfo;do
+  [ -r "$m" ] || fail 'mount visibility'
+  if grep -Eq ' 179:(0|1) |mmcblk0|6CEC-CA6F|public:179,1' "$m";then fail 'SD still mounted; eject in Android Settings, do not physically remove';else [ $? = 1 ] || fail 'mount check';fi
+ done
+ for h in "$S"/holders/* "$S/mmcblk0p1"/holders/*; do [ ! -e "$h" ] || fail 'SD in use';done
+ if grep -q mmcblk0 /proc/swaps;then fail 'active swap';else [ $? = 1 ] || fail 'swap check';fi
+ readat 0 1 "$T/check";cmp "$T/check" "$T/mbr" >/dev/null || fail 'MBR changed'
+}
+writeat(){
+ case "$1:$2:$3" in 2048:10368:fat|41943040:8:zero|46137344:8:zero|55574528:11504:z|55572480:8:label|0:1:table) :;; *) fail 'outside write allowlist';;esac
+ [ "$(wc -c < "$T/$3")" -eq $(($2*512)) ] || fail 'payload length'
+ idle
+ echo "Writing $3 LBA $1 sectors $2"
+ dd if="$T/$3" of="$D" bs=512 seek="$1" count="$2" conv=notrunc,fsync || fail "write $1"
+ readat "$1" "$2" "$T/check";cmp "$T/check" "$T/$3" >/dev/null || fail "verify $1"
+}
+idle
+for sector in 41943040 46137344;do readat "$sector" 8 "$T/check";[ "$(hex "$T/check" 0 6)" != 524457564152 ] || fail 'existing archive';done
+writeat 55574528 11504 z
+writeat 41943040 8 zero
+writeat 46137344 8 zero
+writeat 55572480 8 label
+writeat 2048 10368 fat
+readat 50331648 8 "$T/check";cmp "$T/nx" "$T/check" >/dev/null || fail 'NXSB changed'
+writeat 0 1 table
+sync
+echo 'DONE. Reboot Android manually before using SD. Do not format p2. Requires matching iOS storage driver.'
+exit 0

@@ -1,0 +1,11 @@
+--- 
++++ 
+@@ -119,7 +119,7 @@
+ 
+    if (dev->arch < 10) {
+       dev->tiler_heap = panfrost_bo_create(
+-         dev, 128 * 1024 * 1024, PAN_BO_INVISIBLE | PAN_BO_GROWABLE, "Tiler heap");
++         dev, (dev->kmod.props.gpu_prod_id == 0x9093 ? 32 : 128) * 1024 * 1024, PAN_BO_INVISIBLE | PAN_BO_GROWABLE, "Tiler heap");
+       if (!dev->tiler_heap)
+          goto err_free_kmod_dev;
+    }

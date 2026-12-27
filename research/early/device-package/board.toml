@@ -1,0 +1,54 @@
+# Xiaomi Redmi Note 13 5G (gold), MediaTek MT6833 (Dimensity 6080)
+# Started by tools/boards.py new gold --soc mt6833 --dtb fdt.dtb, then filled in
+# from the phone itself: /proc/iomem, /proc/cmdline,
+# /sys/module/ramoops/parameters, /sys/class/drm/card0-DSI-1/modes.
+# Nothing here is carried over from the first phone (x6826b).
+
+name = "gold"
+description = "Xiaomi Redmi Note 13 5G"
+soc = "mt6833"
+
+# A feature is listed once its driver has been seen to work on this phone.
+features = []
+
+[loader]
+kernel_load = 0x40080000             # /proc/iomem: "Kernel code 40080000-41dfffff"
+chain_stub  = 0x4a000000             # inside System RAM 48e00000-72bfffff
+xnu_base    = 0x100000000            # System RAM ffff0000-1bfffefff: above 4 GB, unused by anything else
+xnu_size    = 0xbff00000             # 3 GB - 16 MB, clear of the reserved top page
+marker      = 0x80000000             # System RAM 80000000-85ffffff; fbdiag phase 2 proves it survives a reset
+panic_log   = 0x80100000
+panic_log_size = 0x80000
+scratch     = 0x50000000             # 2 MB free (the first reserved run starts at 0x51100000)
+test_buffer = 0xa0000000             # 4 MB, System RAM a0000000-a7bcffff
+core_order  = [0, 6, 7, 1, 2, 3, 4, 5]  # /proc/cpuinfo: 6x Cortex-A55 (0xd05), 2x Cortex-A76 (0xd0b, cores 6-7)
+system_partition = "xnusys"          # carved off userdata before the first root boot
+
+# /sys/module/ramoops/parameters: mem_address=0x48090000 mem_size=0xe0000
+# console_size=0x40000 record_size=0x1000 ftrace_size=0x1000 pmsg_size=0x10000
+# The region is laid out as dump records | console | ftrace | pmsg, so:
+[ramoops]
+console      = 0x4811f000            # 0x48090000 + (0xe0000 - 0x40000 - 0x1000 - 0x10000)
+console_size = 0x40000
+pmsg         = 0x48160000            # after the 0x1000 ftrace zone
+pmsg_size    = 0x10000
+
+# /reserved-memory/mblock-19-framebuffer = 0x73c10000, 0x1df0000.
+# DSI mode 1080x2400; LK rounds a line up to a multiple of 32 pixels, 1088*4 = 4352.
+[display]
+fb_base  = 0x73c10000
+fb_size  = 0x1df0000
+fb_pitch = 4352
+width    = 1080
+height   = 2400
+
+[fbdiag]
+marker = 0x4815f000                  # the ftrace zone's header: Android rewrites it on every boot
+probes = [0x42000000, 0x80000000]    # DRAM words written with a pattern, read after the watchdog reset
+dump   = []
+
+[boot]
+android_device = "gold"
+cpus = 4
+seconds = 120
+bootargs = []

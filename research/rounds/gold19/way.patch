@@ -1,0 +1,97 @@
+--- 
++++ 
+@@ -38,8 +38,10 @@
+     if (!g18_ack(g19_mask(i)) || rd32(G18_CON+4*i)!=G18_OFF ||
+         !g19_bit(i,4,1)||!g19_bit(i,8,1)||!g19_ack(g19_mask(i+1)))return 0;
+     dbg_delay_us(100);
+-    return g18_ack(g19_mask(i+1)) && g19_bit(i,16,0)&&g19_bit(i,2,0)&&g19_bit(i,1,1)&&g19_bit(i,256,0)&&
++    int ready=g18_ack(g19_mask(i+1)) && g19_bit(i,16,0)&&g19_bit(i,2,0)&&g19_bit(i,1,1)&&g19_bit(i,256,0)&&
+         g19_wait(G18_CON+4*i,~0u,G18_ON);
++    g16_field("G19b PWR_CON=",rd32(G18_CON+4*i));g16_field(" ACK=",rd32(G18_ACK));g16_field(" ACK2=",rd32(G18_ACK2));out("\n");plog_flush();
++    return ready;
+ }
+ static int g19_down(unsigned i)
+ {
+@@ -47,14 +49,22 @@
+     return g19_bit(i,2,1)&&g19_bit(i,16,1)&&g19_bit(i,1,0)&&g19_bit(i,4,0)&&g19_bit(i,8,0)&&
+         g19_ack(g19_mask(i)) && rd32(G18_CON+4*i)==G18_OFF;
+ }
+-static int g19_bus(int on)
++/* Only bit 11 is toggled. Bit 12 must stay set. Bit 0 was observed
++ * on GOLD19 and has no documented GPU function. Preserve and recheck it;
++ * reject every other unrecognised bit. */
++static int g19_way_known(uint32_t v)
+ {
+-    /* Never issue a whole-word write if unrelated WAY bits are set. */
++    return (v & 0x1000u) && !(v & ~0x1801u);
++}
++static int g19_bus(int on, uint32_t initial)
++{
++    /* Never clear unrelated bits or attempt a transition after state drift. */
+     uint32_t way=rd32(G19_WAY);
+-    if(way!=0x1000 && way!=0x1800)return 0;
+-    uint32_t target=on?0x1800:0x1000;
++    if(!g19_way_known(way) || ((way^initial)&~0x800u))return 0;
++    uint32_t target=on?(way|0x800u):(way&~0x800u);
+     if(way!=target)g19_write(G19_WAY,target);
+-    if(!g19_wait(G19_WAY,0x1800,target))return 0;
++    if(!g19_wait(G19_WAY,~0u,target))return 0;
++    g16_field(on?"G19b WAY on=":"G19b WAY off=",rd32(G19_WAY));out("\n");plog_flush();
+     static const uint16_t set[]={0x2a8,0x714,0x2a0,0x714},sta[]={0x258,0x724,0x228,0x724};
+     static const uint32_t bits[]={0x200000,0x60,0x600000,0x80};
+     for(unsigned k=0;k<4;k++) {
+@@ -65,10 +75,10 @@
+     if(on)for(unsigned i=0;i<4;i++)if(!g19_wait(G16_INF+sta[i],bits[i],0))return 0;
+     return 1;
+ }
+-static int g19_ready(void)
++static int g19_ready(uint32_t initial)
+ {
+     struct g16_state s;g16_take(&s);
+-    return !g16_blocked(&s) && s.pcw==0x20f0000 && s.mux==0x1070000 && rd32(G19_WAY)==0x1800;
++    return !g16_blocked(&s) && s.pcw==0x20f0000 && s.mux==0x1070000 && rd32(G19_WAY)==(initial|0x800u);
+ }
+ /* A negative result requires a warm reset, never XNU entry. */
+ static int g19_probe(void)
+@@ -76,21 +86,21 @@
+     struct g16_state s;g16_take(&s);
+     if(!g18_baseline(&s)||!g18_rail_ok()) {out("G19 skip baseline\n");return 0;}
+     uint32_t way=rd32(G19_WAY);g16_field("G19 WAY=",way);out("\n");plog_flush();
+-    if(way!=0x1000 && way!=0x1800){out("G19 skip unknown WAY\n");return 0;}
++    if(!g19_way_known(way)){out("G19 skip unknown WAY\n");return 0;}
+     dbg_delay_us(250);g16_take(&s);
+     if(!g18_baseline(&s)||!g18_rail_ok()||rd32(G19_WAY)!=way)return 0;
+     if(!g19_up(0)){g18_log("MFG0 failed");return g18_off()?0:-1;}
+     if(!g19_up(1)){out("G19 MFG1 incomplete; reset\n");return -1;}
+     out("G19 MFG1 ready, check interconnect\n");plog_flush();
+     int identified=0;
+-    if(g19_bus(1)) {
++    if(g19_bus(1,way)) {
+         if(!g19_up(2)||!g19_up(3)){out("G19 shader power incomplete; reset\n");return -1;}
+-        if(g19_ready() && g18_rail_ok()) {
++        if(g19_ready(way) && g18_rail_ok() && g19_ready(way)) {
+             out("G19 domains ready; BG3D check\n");plog_flush();
+-            uint32_t cg=rd32(G16_CFG);
++            uint32_t cg=rd32(G16_CFG);g16_field("G19b BG3D=",cg);out("\n");plog_flush();
+             if(cg==~0u)return -1;
+             if(cg&1)g19_write(G16_CFG+8,1);
+-            if(g19_wait(G16_CFG,1,0) && g19_ready()) {
++            if(g19_wait(G16_CFG,1,0) && g19_ready(way)) {
+                 out("G19 read GPU_ID\n");plog_flush();
+                 uint32_t id=rd32(G16_GPU);g16_field("G19 GPU_ID=",id);
+                 if((id>>16)==0x9093 && rd32(G16_GPU)==id) {
+@@ -106,11 +116,13 @@
+         }
+         if(!g19_down(3)||!g19_down(2))return -1;
+     }
+-    if(!g19_bus(0)||!g19_down(1)||!g19_down(0))return -1;
++    if(!g19_bus(0,way)||!g19_down(1)||!g19_down(0))return -1;
+     out(identified?"G19 G57 identified; domains off\n":"G19 not identified; domains off\n");plog_flush();
+     /* Manufacturer shutdown asserts protection bits that may differ from LK.
+      * Never clear them under an unpowered island just to match LK. */
+     g16_take(&s);for(unsigned i=0;i<3;i++)g16_field(" G19 post-prot=",s.prot[i]);out("\n");
++    g16_field("G19b final WAY=",rd32(G19_WAY));out("\n");plog_flush();
++    /* Do not reopen a disabled path while the islands are off. */
+     if(!g18_baseline(&s)||rd32(G19_WAY)!=way||!g18_rail_ok())return -1;
+     return identified;
+ }

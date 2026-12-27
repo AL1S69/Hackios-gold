@@ -1,0 +1,38 @@
+--- 
++++ 
+@@ -26,7 +26,7 @@
+  * MT6359P: no selector, clock, reset, or charger writes. Only this thread owns PMIF. */
+ static bool pulse37;
+ static bool set37(unsigned val){
+-    if(!wait_wrap(0))return false;
++    if(val>1 || !wait_wrap(0))return false;
+     wrap_cmd(0x884,val&65535);wrap_cmd(0x880,(1u<<29)|0x1d52u);
+     delay(50);return wait_wrap(0);
+ }
+@@ -34,14 +34,14 @@
+     unsigned sel=0,old=0,mon=0,check=0;
+     pulse37=false;
+     if(!sample_pmic(0x1fae,&sel)||!sample_pmic(0x1d52,&old)||!sample_pmic(0x1d56,&mon)||
+-       ((sel>>8)&15)!=11 || old!=0 || mon==65535 || (mon&1)){
++       (sel!=0x900 && sel!=0xb00) || old!=0 || mon==65535 || (mon&1)){
+         redwood_host_keep_add("G37 VIBR skip sel=%x en=%x mon=%x",sel,old,mon);return;
+     }
+     bool on=set37(1) && sample_pmic(0x1d52,&check) && check==1;
+-    if(on)delay(12000);
++    if(on)delay(20000);
+     bool off=false;
+     for(unsigned i=0;i<3 && !off;i++)off=set37(0)&&sample_pmic(0x1d52,&check)&&check==0;
+-    redwood_host_keep_add("G37 VIBR pulse on=%u off=%u",on?1u:0u,off?1u:0u);
++    redwood_host_keep_add("G39 VIBR sel=%x on=%u off=%u",sel,on?1u:0u,off?1u:0u);
+ }
+ static void key34(struct debounce34 *s,unsigned button,bool pressed){
+     /* Do not synthesize a press from a stuck line or a key held during boot. */
+@@ -119,7 +119,7 @@
+     if(pm && PE_parse_boot_argn("gold_vib",&requested,sizeof(requested)) && (requested==1 || requested==2)){
+         unsigned mon=0;
+         bool ok=sample_pmic(0x1fae,&sel) && sample_pmic(0x1d52,&en) && sample_pmic(0x1d56,&mon);
+-        pulse37=ok && requested==2 && ((sel>>8)&15)==11 && en==0 && mon!=65535 && !(mon&1);
++        pulse37=ok && requested==2 && (sel==0x900 || sel==0xb00) && en==0 && mon!=65535 && !(mon&1);
+         redwood_host_keep_add("G38 VIBR level=%d read=%u sel=%x en=%x mon=%x armed=%u",requested,ok?1u:0u,sel,en,mon,pulse37?1u:0u);
+     }
+     prev=top;

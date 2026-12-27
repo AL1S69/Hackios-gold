@@ -1,0 +1,24 @@
+--- 
++++ 
+@@ -1236,7 +1236,20 @@
+ 		return ENXIO;
+ 	}
+ 	*root = makedev(sd_bmajor, 0);
+-	sd_card_ready=true;
++	/* Check only the two existing archive header sectors, before publishing sd0.
++     * No SD writes. Never interpret an unknown header as permission to initialize it. */
++    int slots38=0;
++    if(PE_parse_boot_argn("gold_slots",&slots38,sizeof(slots38)) && slots38==1)for(unsigned slot=0;slot<2;slot++){
++        uint64_t lba=GV_FIRST+(GV_END-GV_FIRST)/2*slot;
++        if(!sd_read_blocks(lba,1,hdr36)){
++            redwood_host_keep_add("G38 slot %u unavailable",slot);
++            if(!sd_identify() || !gold36_valid())return ENXIO;
++            break;
++        }
++        unsigned nz=0;for(unsigned j=0;j<128;j++)nz|=hdr36[j];
++        redwood_host_keep_add("G38 slot=%u lba=%llu blank=%u read-only",slot,lba,nz==0?1u:0u);
++    }
++    sd_card_ready=true;
+     printf("G36 sd0: p2 read-only APFS LBA %llu blocks %llu; no md0 copy\n",sd_lba,sd_blocks);
+     redwood_host_keep_add("G36 sd0 p2 verified; system demand read; reserved=0 MiB");
+ 	return 0;

@@ -1,0 +1,23 @@
+--- 
++++ 
+@@ -250,6 +250,7 @@
+ #include "geometry.h"
+ #include "compute.h"
+ #include "vertex28.h"
++extern int gold29_quad(void);
+ int
+ main(int argc, char **argv)
+ {
+@@ -402,7 +403,11 @@
+         snprintf(line,sizeof(line),"G27 triangle %.48s coverage=%u center=%x small=%x bg=%x rgb=%u/%u/%u err=%x/%x pass=%d",renderer?renderer:"?",coverage,middle,probe[0],bg[0],red,green,blue,gold_error,sample_error,pass);
+         sysctlbyname("kern.redwood.host_keep",NULL,NULL,line,strlen(line));
+         compute27();
+-        if(!pass && width==128 && height==128)probe28();
++        if(!pass && width==128 && height==128){
++            probe28();glFinish();
++            int direct=gold29_quad();
++            snprintf(line,sizeof(line),"G29 direct passes=%d/2; GLES remains required",direct);note25(line);
++        }
+         if(pass){
+             said=1000+coverage;
+             sysctlbyname("kern.redwood.mali_gl_middle",NULL,NULL,&middle,sizeof(middle));

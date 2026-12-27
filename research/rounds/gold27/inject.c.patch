@@ -1,0 +1,11 @@
+--- 
++++ 
+@@ -2194,7 +2194,7 @@
+         } else {
+             setenv("OSMESA_SOFTWARE","1",1);setenv("LIBGL_ALWAYS_SOFTWARE","1",1);setenv("GALLIUM_DRIVER","softpipe",1);
+         }
+-        gold_note("G25 compositor gate=%u request=%s",gate,gate==1?"Panfrost":"softpipe");
++        gold_note("G27 compositor gate=%u request=%s",gate,gate==1?"Panfrost":"softpipe");
+         opengl_es();
+         window_server_fixes();
+ 		/*

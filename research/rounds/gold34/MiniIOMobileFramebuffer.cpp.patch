@@ -1,0 +1,23 @@
+--- 
++++ 
+@@ -33,6 +33,7 @@
+ 
+ extern "C" {
+ #include <console/video_console.h>
++extern void redwood_host_keep_add(const char *,...) __printflike(1,2);
+ extern void redwood_touch_post(uint32_t, uint32_t, uint32_t, uint32_t);
+ /* bsd/sys/redwood_input.h is not exported to IOKit. */
+ enum { REDWOOD_BUTTON_DOWN=4, REDWOOD_BUTTON_UP=5, REDWOOD_BUTTON_LOCK=1 };
+@@ -1849,6 +1850,12 @@
+ 		/* the first few reports only: the measurement holds interrupts off for a millisecond */
+ 		static unsigned measured;
+ 
++        static unsigned g34reports;
++        if (fStatFrames && nanos && g34reports++<80) {
++            redwood_host_keep_add("G34 frames=%u ms=%u fps10=%u draw_us=%u wait_gpu_us=%u late=%u dropped=%u workers=%u",
++                fStatFrames,(unsigned)(nanos/1000000ull),(unsigned)(fStatFrames*10000000000ull/nanos),
++                (unsigned)(drawing/fStatFrames/1000),(unsigned)(waiting/fStatFrames/1000),fStatSwapsLate,fStatLost,fThreads);
++        }
+ 		if (measured < 8) {
+ 			int core;
+ 			uint32_t mhz = redwood_core_mhz(&core);

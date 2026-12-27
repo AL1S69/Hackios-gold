@@ -1,0 +1,18 @@
+--- 
++++ 
+@@ -249,6 +249,7 @@
+ extern void glDisableVertexAttribArray(unsigned);
+ #include "geometry.h"
+ #include "compute.h"
++#include "vertex28.h"
+ int
+ main(int argc, char **argv)
+ {
+@@ -401,6 +402,7 @@
+         snprintf(line,sizeof(line),"G27 triangle %.48s coverage=%u center=%x small=%x bg=%x rgb=%u/%u/%u err=%x/%x pass=%d",renderer?renderer:"?",coverage,middle,probe[0],bg[0],red,green,blue,gold_error,sample_error,pass);
+         sysctlbyname("kern.redwood.host_keep",NULL,NULL,line,strlen(line));
+         compute27();
++        if(!pass && width==128 && height==128)probe28();
+         if(pass){
+             said=1000+coverage;
+             sysctlbyname("kern.redwood.mali_gl_middle",NULL,NULL,&middle,sizeof(middle));

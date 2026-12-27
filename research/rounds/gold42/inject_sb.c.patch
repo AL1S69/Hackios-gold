@@ -1,0 +1,19 @@
+--- 
++++ 
+@@ -1827,6 +1827,16 @@
+         if(langs && CFArrayGetCount(langs))CFStringGetCString((CFStringRef)CFArrayGetValueAtIndex(langs,0),pref,sizeof(pref),kCFStringEncodingUTF8);
+         if(loc)CFStringGetCString(CFLocaleGetIdentifier(loc),locale,sizeof(locale),kCFStringEncodingUTF8);
+         gold_note("G41 locale=%s preferred=%s",locale,pref);
++        for(unsigned t=0;t<80;t++){
++            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)t*2*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
++                Class screen=objc_getClass("UIScreen");SEL ms=sel_registerName("mainScreen"),br=sel_registerName("brightness");
++                if(!screen || !class_getClassMethod(screen,ms) || !class_getInstanceMethod(screen,br))return;
++                id display=((id(*)(id,SEL))objc_msgSend)((id)screen,ms);if(!display)return;
++                double level=((double(*)(id,SEL))objc_msgSend)(display,br);if(!(level>=0 && level<=1))return;
++                static int last42=-1;int pct=(int)(level*100+0.5);
++                if(last42!=pct){last42=pct;gold_note("G42 brightness UI=%d%% panel_write=0",pct);}
++            });
++        }
+         if(langs)CFRelease(langs);if(loc)CFRelease(loc);
+     });
+ 	for (unsigned i=0;i<22;i++) {

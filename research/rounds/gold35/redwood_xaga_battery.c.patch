@@ -1,0 +1,17 @@
+--- 
++++ 
+@@ -1,3 +1,4 @@
++#include <pexpert/pexpert.h>
+ /*
+  * Battery and charger status for xaga (Redmi Note 11T Pro, MT6895).
+  *
+@@ -377,6 +378,9 @@
+ void
+ redwood_xaga_battery_init(void)
+ {
++    /* Gold does not have Xaga's MT6375. Do not configure its GPIO pins. */
++    uint32_t gold=0;
++    if(PE_parse_boot_argn("gold_keys",&gold,sizeof(gold)) && gold==1)return;
+ 	thread_t thread;
+ 
+ 	gpio = ml_io_map(GPIO_PHYS, GPIO_SIZE);

@@ -1,0 +1,65 @@
+--- 
++++ 
+@@ -1429,39 +1429,14 @@
+ say_the_fault(int signal_number, siginfo_t *info, void *context_in)
+ {
+ 	ucontext_t *context = context_in;
+-	uintptr_t pc = 0, lr = 0, fp = 0;
+-	char frames[19 * 16 + 1] = "";
+-	size_t used = 0;
+-
+-	if (context != NULL && context->uc_mcontext != NULL) {
+-		pc = (uintptr_t)context->uc_mcontext->__ss.__pc;
+-		lr = (uintptr_t)context->uc_mcontext->__ss.__lr;
+-		fp = (uintptr_t)context->uc_mcontext->__ss.__fp;
+-	}
+-	for (unsigned i = 0; i < 16 && fp != 0 && (fp & 7) == 0; i++) {
+-		uintptr_t next = ((uintptr_t *)fp)[0], ret = ((uintptr_t *)fp)[1];
+-
+-		if (ret == 0) {
+-			break;
+-		}
+-		used += (size_t)snprintf(frames + used, sizeof(frames) - used, " %#lx", ret - slide);
+-		fp = next > fp ? next : 0;
+-	}
+-	say("redwood: SpringBoard: signal %d at %p, pc %#lx, lr %#lx, called from%s (unslid)\n", signal_number,
+-	    info != NULL ? info->si_addr : NULL, pc - slide, lr - slide, frames);
+-	if (strcmp(getprogname(), "SpringBoard") != 0 && context != NULL && context->uc_mcontext != NULL) {
+-		/* in another program (a poster's): by symbol, and kept to the end of the log */
+-		keep_line("%s[%d]: signal %d at %p", getprogname(), getpid(), signal_number, info != NULL ? info->si_addr : NULL);
+-		hang_frame(0, pc);
+-		hang_frame(1, lr);
+-		fp = (uintptr_t)context->uc_mcontext->__ss.__fp;
+-		for (unsigned i = 2; i < 20 && fp != 0 && (fp & 7) == 0; i++) {
+-			uintptr_t next = ((uintptr_t *)fp)[0], ret = ((uintptr_t *)fp)[1];
+-
+-			hang_frame(i, ret & 0x0000000fffffffffULL);
+-			fp = next > fp ? next : 0;
+-		}
+-	}
++    /* Keep a compact record before terminating; never walk an invalid frame pointer. */
++    uintptr_t pc=0,lr=0;
++    if(context && context->uc_mcontext){pc=context->uc_mcontext->__ss.__pc;lr=context->uc_mcontext->__ss.__lr;}
++    char line[144]="G41 FAULT sb sig/pc/lr/address ";
++    uintptr_t values[4]={(uintptr_t)signal_number,pc>=slide?pc-slide:pc,lr>=slide?lr-slide:lr,info?(uintptr_t)info->si_addr:0};
++    unsigned used=0;while(line[used])used++;
++    for(unsigned j=0;j<4;j++){for(int shift=60;shift>=0;shift-=4)line[used++]="0123456789abcdef"[(values[j]>>shift)&15];line[used++]=' ';}
++    if(sysctlbyname("kern.redwood.host_keep",NULL,NULL,line,used))write(2,line,used);
+ 	signal(signal_number, SIG_DFL);
+ 	raise(signal_number);
+ }
+@@ -1846,6 +1821,14 @@
+ 	/* Use UIKit's normal idle timer API on the main queue only. This is
+ 	 * a finite test; do not change the user's permanent Auto-Lock setting. */
+ 	gold_note("SpringBoard entered");
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
++        CFArrayRef langs=CFLocaleCopyPreferredLanguages();
++        CFLocaleRef loc=CFLocaleCopyCurrent();char pref[32]={0},locale[48]={0};
++        if(langs && CFArrayGetCount(langs))CFStringGetCString((CFStringRef)CFArrayGetValueAtIndex(langs,0),pref,sizeof(pref),kCFStringEncodingUTF8);
++        if(loc)CFStringGetCString(CFLocaleGetIdentifier(loc),locale,sizeof(locale),kCFStringEncodingUTF8);
++        gold_note("G41 locale=%s preferred=%s",locale,pref);
++        if(langs)CFRelease(langs);if(loc)CFRelease(loc);
++    });
+ 	for (unsigned i=0;i<22;i++) {
+ 		unsigned sec=i?i*25:3;
+ 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)sec*NSEC_PER_SEC),dispatch_get_main_queue(), ^{

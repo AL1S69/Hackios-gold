@@ -1,0 +1,27 @@
+--- 
++++ 
+@@ -248,8 +248,8 @@
+ #define MAPS 8192
+ static void maps_forget(uint32_t handle);
+ #define PARKED 256
+-#define PARKED_BYTES (32ull << 20)
+-#define PARKED_NS 2000000000ull
++#define PARKED_BYTES (4ull << 20)
++#define PARKED_NS 250000000ull
+ static struct { uint32_t handle, size, flags; uint64_t offset, since; } parked[PARKED];
+ static unsigned parked_count;
+ static uint64_t parked_bytes;
+@@ -368,7 +368,12 @@
+ 	}
+ 	pthread_mutex_lock(&parked_lock);
+ 	parked_trim(call_clock());
+-	if (parked_count == PARKED) {
++	if (made_size[handle] > PARKED_BYTES) {
++        pthread_mutex_unlock(&parked_lock);
++        return false;
++    }
++    while (parked_count && parked_bytes + made_size[handle] > PARKED_BYTES) parked_drop(0);
++    if (parked_count == PARKED) {
+ 		parked_drop(0);
+ 	}
+ 	parked[parked_count].handle = handle;

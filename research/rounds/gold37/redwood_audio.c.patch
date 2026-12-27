@@ -1,0 +1,21 @@
+--- 
++++ 
+@@ -82,6 +82,7 @@
+ static thread_call_t report_call;
+ static bool report_armed;
+ 
++extern void redwood_host_keep_add(const char *,...) __printflike(1,2);
+ static void
+ audio_report(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
+ {
+@@ -108,7 +109,9 @@
+ 	report_armed = false;
+ 	lck_mtx_unlock(&audio_lock);
+ 
+-	printf("redwood-audio: %llu.%02llu s written", frames / REDWOOD_AUDIO_RATE,
++	static unsigned reports37;
++    if(sound && reports37++<8)redwood_host_keep_add("G37 output PCM frames=%llu active=%llu peak=%u lost=%llu",frames,sound,loudest,lost);
++    printf("redwood-audio: %llu.%02llu s written", frames / REDWOOD_AUDIO_RATE,
+ 	    frames % REDWOOD_AUDIO_RATE * 100 / REDWOOD_AUDIO_RATE);
+ 	if (lasted >= NSEC_PER_SEC) {
+ 		/* what was written before the latest write took the time between the first and the latest */

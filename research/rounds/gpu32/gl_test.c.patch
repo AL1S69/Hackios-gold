@@ -1,0 +1,122 @@
+--- 
++++ 
+@@ -336,85 +336,41 @@
+     glUseProgram(program);glViewport(0,0,width,height);
+     unsigned rgb_vbo=0;glGenBuffers(1,&rgb_vbo);glBindBuffer(ARRAY25,rgb_vbo);
+     glBufferData(ARRAY25,sizeof(corners),corners,0x88e4);
+-    glClearColor(0.1f, 0.1f, 0.2f, 1.0f);
+-	glClear(GL_COLOR_BUFFER_BIT);
+-	glVertexAttribPointer(0, 2, GL_FLOAT, 0, 5 * sizeof(float), NULL);
+-	glVertexAttribPointer(1, 3, GL_FLOAT, 0, 5 * sizeof(float), (const void *)(uintptr_t)8);
+-	glEnableVertexAttribArray(0);
+-	glEnableVertexAttribArray(1);
+-	glDrawArrays(GL_TRIANGLES, 0, 3);
+-	glFinish();
+-	drew = now_ms();
+-
+-	drawn = malloc((size_t)width * (size_t)height * 4);
+-	shown = malloc((size_t)width * (size_t)height * 4);
+-	if (drawn == NULL || shown == NULL) {
+-		return 1;
+-	}
+-	memset(drawn, 0x55, (size_t)width * (size_t)height * 4);
+-	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, drawn);
+-	unsigned gold_error=glGetError();
+-    glFinish();glReadPixels(width/2,height/2,2,2,GL_RGBA,GL_UNSIGNED_BYTE,probe);
+-    unsigned sample_error=glGetError();
+-	read = now_ms();
+-	/* the panel's rows go down and its pixels are blue first */
+-	for (int y = 0; y < height; y++) {
+-		const uint8_t *from = drawn + (size_t)(height - 1 - y) * (size_t)width * 4;
+-		uint8_t *to = shown + (size_t)y * (size_t)width * 4;
+-
+-		for (int x = 0; x < width; x++) {
+-			to[4 * x] = from[4 * x + 2];
+-			to[4 * x + 1] = from[4 * x + 1];
+-			to[4 * x + 2] = from[4 * x];
+-			to[4 * x + 3] = 255;
+-			coloured += from[4 * x] > 60 || from[4 * x + 1] > 60 || from[4 * x + 2] > 60;
+-		}
+-	}
+-#define PIXEL(x, y) drawn[((size_t)(y) * (size_t)width + (size_t)(x)) * 4], drawn[((size_t)(y) * (size_t)width + (size_t)(x)) * 4 + 1], \
+-	    drawn[((size_t)(y) * (size_t)width + (size_t)(x)) * 4 + 2], drawn[((size_t)(y) * (size_t)width + (size_t)(x)) * 4 + 3]
+-	printf("gl_test: %d x %d drawn in %llu ms, read back in %llu ms; error %#x; red green blue alpha: a corner %u %u %u %u, "
+-	    "the middle %u %u %u %u, near the red corner %u %u %u %u, near the green %u %u %u %u, near the blue %u %u %u %u; "
+-	    "%u of %u pixels inside the triangle (%u%%; 26%% by geometry)\n", width, height, drew - began, read - drew,
+-	    glGetError(), PIXEL(2, 2), PIXEL(width / 2, height / 2), PIXEL(width * 15 / 100, height * 22 / 100),
+-	    PIXEL(width * 85 / 100, height * 22 / 100), PIXEL(width / 2, height * 80 / 100), coloured,
+-	    (unsigned)(width * height), (unsigned)((uint64_t)coloured * 100 / (uint64_t)(width * height)));
+-
+-	{
+-		/* for the kernel too, which repeats it at the log's end (kern.redwood.mali_gl) */
+-		const char *renderer = (const char *)glGetString(GL_RENDERER);
+-		uint32_t said = (renderer != NULL && strstr(renderer, "Mali") != NULL ? 1000 : 2000) +
+-		    (uint32_t)((uint64_t)coloured * 100 / (uint64_t)(width * height));
+-		const uint8_t *m = drawn + ((size_t)(height / 2) * (size_t)width + (size_t)(width / 2)) * 4;
+-		uint32_t middle = m[0] | ((uint32_t)m[1] << 8) | ((uint32_t)m[2] << 16) | ((uint32_t)m[3] << 24);
+-
+-        char line[196];
+-        unsigned coverage=(unsigned)((uint64_t)coloured*100/(width*height));
+-        const uint8_t *bg=drawn+4*(2*width+2);
+-        /* Reject uniform or stale buffers, not alternate edge coverage, Y flips or channel order. */
+-        unsigned red=0,green=0,blue=0,opaque=0;
+-        for(int k=0;k<width*height;k++){
+-            const uint8_t *q=drawn+4*k;
+-            if(q[3]<240)continue;
+-            opaque++;red+=q[0]>q[1]+30 && q[0]>q[2]+30;
+-            green+=q[1]>q[0]+30 && q[1]>q[2]+30;blue+=q[2]>q[0]+30 && q[2]>q[1]+30;
++    if(width!=128||height!=128)return 1;
++    static uint8_t rgb[128*128*4];
++    const char *renderer=(const char*)glGetString(GL_RENDERER);
++    if(!renderer||!strstr(renderer,"G57")){note25("G32 no hardware screen");return 1;}
++    glVertexAttribPointer(0,2,GL_FLOAT,0,20,NULL);glVertexAttribPointer(1,3,GL_FLOAT,0,20,(void*)(uintptr_t)8);
++    glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);
++    for(unsigned mode=0;mode<4;mode++){
++        char option[2]={(char)('0'+mode),0};if(setenv("GOLD32_MODE",option,1))break;
++        int goodframes=0;uint32_t center=0,percent=0;
++        for(unsigned frame=0;frame<2;frame++){
++            glClearColor(frame?0.2f:0.1f,0.1f,frame?0.1f:0.2f,1.0f);
++            glClear(GL_COLOR_BUFFER_BIT);glDrawArrays(GL_TRIANGLES,0,3);glFinish();
++            memset(rgb,0x55,sizeof(rgb));glReadPixels(0,0,128,128,GL_RGBA,GL_UNSIGNED_BYTE,rgb);
++            unsigned err=glGetError(),covered=0,red=0,green=0,blue=0;
++            for(unsigned i=0;i<16384;i++){
++                const uint8_t *q=rgb+4*i;if(q[3]!=255)continue;
++                covered+=q[0]>60||q[1]>60||q[2]>60;
++                red+=q[0]>q[1]+30&&q[0]>q[2]+30;green+=q[1]>q[0]+30&&q[1]>q[2]+30;blue+=q[2]>q[0]+30&&q[2]>q[1]+30;
++            }
++            percent=100*covered/16384;memcpy(&center,rgb+4*8256,4);
++            int bg=rgb[3]==255 && rgb[1]>=24 && rgb[1]<=28 && (frame?rgb[0]>rgb[2]+20:rgb[2]>rgb[0]+20);
++            int pass=!err&&bg&&percent>=20&&percent<=32&&red>100&&green>100&&blue>100&&center!=0;
++            snprintf(record,sizeof(record),"G32 mode=%u frame=%u coverage=%u rgb=%u/%u/%u bg=%d center=%x err=%x pass=%d",mode,frame,percent,red,green,blue,bg,center,err,pass);note25(record);
++            if(!pass)break;
++            goodframes++;
+         }
+-        unsigned minimum=width*height/200;
+-        int pass=renderer && strstr(renderer,"G57") && !gold_error && !sample_error && coverage>=5 && coverage<=90 &&
+-            opaque>=(unsigned)(width*height*3/4) && red>minimum && green>minimum && blue>minimum && middle!=0;
+-        snprintf(line,sizeof(line),"G27 triangle %.48s coverage=%u center=%x small=%x bg=%x rgb=%u/%u/%u err=%x/%x pass=%d",renderer?renderer:"?",coverage,middle,probe[0],bg[0],red,green,blue,gold_error,sample_error,pass);
+-        sysctlbyname("kern.redwood.host_keep",NULL,NULL,line,strlen(line));
+-        compute27();
+-        if(!pass && width==128 && height==128){
+-            probe31();glFinish();
+-            probe28();glFinish();
+-            int direct=gold29_quad();
+-            snprintf(line,sizeof(line),"G29 direct passes=%d/2; GLES remains required",direct);note25(line);
++        if(goodframes==2){
++            unsigned result=1000+percent;
++            if(!sysctlbyname("kern.redwood.gold32_mode",NULL,NULL,&mode,sizeof(mode)) &&
++               !sysctlbyname("kern.redwood.mali_gl_middle",NULL,NULL,&center,sizeof(center)) &&
++               !sysctlbyname("kern.redwood.mali_gl",NULL,NULL,&result,sizeof(result))){note25("G32 RGB verified twice");return 0;}
++            note25("G32 publish failed");return 1;
+         }
+-        if(pass){
+-            said=1000+coverage;
+-            sysctlbyname("kern.redwood.mali_gl_middle",NULL,NULL,&middle,sizeof(middle));
+-            sysctlbyname("kern.redwood.mali_gl",NULL,NULL,&said,sizeof(said));
+-        }
+-	}
++    }
++    setenv("GOLD32_MODE","0",1);compute27();probe31();glFinish();
++    note25("G32 no valid RGB; software fallback");
+ 	return 0;
+ }

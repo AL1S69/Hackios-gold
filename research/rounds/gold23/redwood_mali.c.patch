@@ -1,0 +1,31 @@
+--- 
++++ 
+@@ -54,6 +54,8 @@
+  * What a program said about the GPU (userland/src/mali_test.c writes it): repeated in the log once a
+  * minute, so that it lands in the end of a run's log, which is the part that is kept.
+  */
++uint32_t gold23_gate, gold23_retired;
++SYSCTL_UINT(_kern_redwood, OID_AUTO, gold23_gate, CTLFLAG_RD | CTLFLAG_LOCKED, &gold23_gate, 0, "1: G57 triangle retired and read back");
+ static uint32_t user_said;
+ SYSCTL_UINT(_kern_redwood, OID_AUTO, mali_user, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, &user_said, 0,
+     "what user space found: 1 a job ran, 2 no service, 3 no client, 4 no buffer, 5 no mapping, 6 the job did nothing");
+@@ -228,6 +230,8 @@
+ SYSCTL_UINT(_kern_redwood, OID_AUTO, mali_gl_middle, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, &gl_middle, 0, "");
+ SYSCTL_UINT(_kern_redwood, OID_AUTO, mali_id, CTLFLAG_RD | CTLFLAG_LOCKED, &gpu_id, 0, "GPU_ID");
+ 
++bool gold23_triangle_ok(void);
++bool gold23_triangle_ok(void){return gl_said==1026 && gl_middle==0x47323350 && !gMaliFailed;}
+ static inline uint32_t
+ rd(vm_offset_t base, uint32_t at)
+ {
+@@ -799,7 +803,9 @@
+ 	lck_mtx_unlock(&mali_lock);
+ 	finished = wait_job(JOB_INT_RAWSTAT, (1u << slot) | (1u << (slot + 16)), 1u << slot, 1000);
+ 	lck_mtx_lock(&mali_lock);
+-	if (finished && gMaliSubmits<=8) redwood_host_keep_add("G23 retired JS%u raw=%x mmu=%x",slot,rd(mali,JOB_INT_RAWSTAT),rd(mali,MMU_INT_RAWSTAT));
++	if (finished && !rd(mali,MMU_INT_RAWSTAT) && !(rd(mali,GPU_INT_RAWSTAT)&0x81)) gold23_retired|=1u<<slot;
++        else { gold23_gate=2; finished=false; }
++        if (finished && (gMaliSubmits<=8 || gMaliSubmits==64 || gMaliSubmits==512)) redwood_host_keep_add("G23 retired JS%u raw=%x mmu=%x",slot,rd(mali,JOB_INT_RAWSTAT),rd(mali,MMU_INT_RAWSTAT));
+         if (!finished) {
+             redwood_host_keep_add("G23 failed JS%u raw=%x mmu=%x fault=%x",slot,rd(mali,JOB_INT_RAWSTAT),rd(mali,MMU_INT_RAWSTAT),rd(mali,AS0+AS_FAULTSTATUS));
+ 		raw = rd(mali, JOB_INT_RAWSTAT);

@@ -1,0 +1,13 @@
+--- 
++++ 
+@@ -1258,7 +1258,9 @@
+             break;
+         }
+         unsigned nz=0;for(unsigned j=0;j<1024;j++)nz|=hdr36[j];
+-        redwood_host_keep_add("G41 slot=%u lba=%llu header4k_blank=%u read-only",slot,lba,nz==0?1u:0u);
++        const uint8_t *bytes42=(const uint8_t*)hdr36;
++        unsigned signature42=((unsigned)bytes42[1024]<<8)|bytes42[1025];
++        redwood_host_keep_add("G42 slot=%u lba=%llu blank4k=%u hfs=%u apfs=%u read-only",slot,lba,nz==0?1u:0u,signature42==0x482b?1u:signature42==0x4858?2u:0u,hdr36[8]==0x4253584e?1u:0u);
+     }
+     sd_card_ready=true;
+     printf("G36 sd0: p2 read-only APFS LBA %llu blocks %llu; no md0 copy\n",sd_lba,sd_blocks);

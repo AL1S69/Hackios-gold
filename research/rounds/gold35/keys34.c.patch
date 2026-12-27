@@ -1,0 +1,56 @@
+--- 
++++ 
+@@ -16,7 +16,7 @@
+     for(unsigned i=0;i<500;i++){unsigned r=wrap_read(0x8a8);if(r==~0u)return false;if(((r>>1)&7)==want)return true;delay(1);}return false;
+ }
+ static bool sample_pmic(unsigned reg,unsigned *v){
+-    if((reg!=0x40e && reg!=8 && reg!=0x2a)||!wait_wrap(0))return false;
++    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a)||!wait_wrap(0))return false;
+     wrap_cmd(0x880,reg);if(!wait_wrap(6))return false;
+     *v=wrap_read(0x894)&65535;wrap_cmd(0x8a4,1);return wait_wrap(0);
+ }
+@@ -31,6 +31,26 @@
+     redwood_touch_post(pressed?REDWOOD_BUTTON_DOWN:REDWOOD_BUTTON_UP,button,0,0);
+     if(keylines++<40)redwood_host_keep_add("G34 key=%u down=%u",button,pressed?1u:0u);
+ }
++/* Share the one PMIF reader with keys. No latch, charger or RTC writes. */
++extern void gold35_capacity(int soc,int present);
++static int gold35_decode(unsigned rtc,unsigned fg,unsigned det){
++    if(det==65535 || (det&2))return -1;
++    unsigned ui=(rtc>>8)&127,raw=(fg>>9)&127;
++    if((rtc&0x8000) && ui<=100)return (int)ui;
++    return raw>0 && raw<=100 ? (int)raw : -1;
++}
++static void gold35_sample(void){
++    static int prior=-2;static unsigned repeats,failures,logs;
++    unsigned rtc=0,fg=0,det=0;
++    if(!sample_pmic(0xe0a,&det)||!sample_pmic(0x5aa,&rtc)||!sample_pmic(0xd9a,&fg)){
++        repeats=0;if(++failures==3){gold35_capacity(-1,0);redwood_host_keep_add("G35 battery unavailable");}return;
++    }
++    failures=0;
++    int soc=gold35_decode(rtc,fg,det);
++    if(prior!=soc){prior=soc;repeats=0;}
++    if(++repeats==2)gold35_capacity(soc,det!=65535 && !(det&2));
++    if(repeats<=2 || logs<5){redwood_host_keep_add("G35 battery present=%u rtc=%x fg=%u soc=%d sample=%u",det!=65535 && !(det&2)?1u:0u,rtc>>8,fg>>9,soc,repeats);logs++;}
++}
+ static void keythread34(__unused void *arg,__unused wait_result_t reason){
+     struct debounce34 keys[3]={{0}};
+     unsigned test=0,id=0,top=0,changes=0,prev=0;
+@@ -38,13 +58,16 @@
+     bool pm=gw && sample_pmic(0x40e,&test) && test==0x5aa5 && sample_pmic(8,&id) && id==0x5930 && sample_pmic(0x2a,&top) && top!=65535;
+     prev=top;
+     redwood_host_keep_add("G34 keys PMIC=%x valid=%u top=%x KPD=%x",id,pm?1u:0u,top,gk?(unsigned)*(volatile uint16_t*)(gk+4):0u);
++    unsigned count=0;
+     for(;;){
+         IOSleep(12);
+         if(gk)key34(&keys[2],REDWOOD_BUTTON_VOLUME_DOWN,!(*(volatile uint16_t*)(gk+4)&1));
+         if(!pm)continue;
++        if(count==0 || count==12 || count%1200==0)gold35_sample();
++        count++;
+         if(!sample_pmic(0x2a,&top)||top==65535){
+             for(unsigned j=0;j<2;j++)if(keys[j].held)redwood_touch_post(REDWOOD_BUTTON_UP,j+1,0,0);
+-            redwood_host_keep_add("G34 PMIC polling stopped");pm=false;continue;
++            gold35_capacity(-1,0);redwood_host_keep_add("G34 PMIC polling stopped");pm=false;continue;
+         }
+         if(((prev^top)&10)&&changes++<16)redwood_host_keep_add("G34 TOPSTATUS=%x",top);
+         prev=top;

@@ -1,0 +1,64 @@
+--- 
++++ 
+@@ -276,6 +276,7 @@
+     }
+     if(stage!=6)return 1;
+     unsetenv("LIBGL_ALWAYS_SOFTWARE");unsetenv("GALLIUM_DRIVER");setenv("OSMESA_SOFTWARE","0",1);
++    setenv("PAN_MESA_DEBUG","linear,noafbc,nocrc",1);
+     context = OSMesaCreateContextAttribs(attributes, NULL);
+ 	if (context == NULL || !OSMesaMakeCurrent(context, window, GL_UNSIGNED_BYTE, 16, 16)) {
+ 		printf("gl_test: no OpenGL ES context\n");
+@@ -318,7 +319,13 @@
+ 	}
+ 	glUseProgram(program);
+ 	glViewport(0, 0, width, height);
+-	glClearColor(0.1f, 0.1f, 0.2f, 1.0f);
++	uint32_t clear[4]={0},probe[4]={0};char record[180];
++    glClearColor(1.0f,0.0f,1.0f,1.0f);glClear(GL_COLOR_BUFFER_BIT);glFinish();
++    glReadPixels(0,0,2,2,GL_RGBA,GL_UNSIGNED_BYTE,clear);
++    unsigned clear_error=glGetError();
++    snprintf(record,sizeof(record),"G24 linear clear=%x expected=ffff00ff err=%x",clear[0],clear_error);
++    sysctlbyname("kern.redwood.host_keep",NULL,NULL,record,strlen(record));
++    glClearColor(0.1f, 0.1f, 0.2f, 1.0f);
+ 	glClear(GL_COLOR_BUFFER_BIT);
+ 	glVertexAttribPointer(0, 2, GL_FLOAT, 0, 5 * sizeof(float), corners);
+ 	glVertexAttribPointer(1, 3, GL_FLOAT, 0, 5 * sizeof(float), corners + 2);
+@@ -336,6 +343,8 @@
+ 	memset(drawn, 0x55, (size_t)width * (size_t)height * 4);
+ 	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, drawn);
+ 	unsigned gold_error=glGetError();
++    glFinish();glReadPixels(width/2,height/2,2,2,GL_RGBA,GL_UNSIGNED_BYTE,probe);
++    unsigned sample_error=glGetError();
+ 	read = now_ms();
+ 	/* the panel's rows go down and its pixels are blue first */
+ 	for (int y = 0; y < height; y++) {
+@@ -370,16 +379,21 @@
+         char line[196];
+         unsigned coverage=(unsigned)((uint64_t)coloured*100/(width*height));
+         const uint8_t *bg=drawn+4*(2*width+2);
+-        const uint8_t *left=drawn+4*((height*22/100)*width+width*15/100);
+-        const uint8_t *right=drawn+4*((height*22/100)*width+width*85/100);
+-        const uint8_t *top=drawn+4*((height*80/100)*width+width/2);
+-        int pass=renderer && strstr(renderer,"G57") && !gold_error && !glGetError() && coverage>=24 && coverage<=28 &&
+-            bg[0]>=24 && bg[0]<=27 && bg[1]>=24 && bg[1]<=27 && bg[2]>=49 && bg[2]<=53 && bg[3]==255 &&
+-            m[0]>40 && m[1]>40 && m[2]>60 && m[3]==255 && left[0]>185 && right[1]>185 && top[2]>185;
+-        snprintf(line,sizeof(line),"G23 triangle renderer=%.72s coverage=%u center=%x GLerr=%x pass=%d",renderer?renderer:"?",coverage,middle,gold_error,pass);
++        /* Reject uniform or stale buffers, not alternate edge coverage, Y flips or channel order. */
++        unsigned red=0,green=0,blue=0,opaque=0;
++        for(int k=0;k<width*height;k++){
++            const uint8_t *q=drawn+4*k;
++            if(q[3]<240)continue;
++            opaque++;red+=q[0]>q[1]+30 && q[0]>q[2]+30;
++            green+=q[1]>q[0]+30 && q[1]>q[2]+30;blue+=q[2]>q[0]+30 && q[2]>q[1]+30;
++        }
++        unsigned minimum=width*height/200;
++        int pass=renderer && strstr(renderer,"G57") && !gold_error && !sample_error && coverage>=5 && coverage<=90 &&
++            opaque>=(unsigned)(width*height*3/4) && red>minimum && green>minimum && blue>minimum && middle!=0;
++        snprintf(line,sizeof(line),"G24 triangle %.48s coverage=%u center=%x small=%x bg=%x rgb=%u/%u/%u err=%x/%x pass=%d",renderer?renderer:"?",coverage,middle,probe[0],bg[0],red,green,blue,gold_error,sample_error,pass);
+         sysctlbyname("kern.redwood.host_keep",NULL,NULL,line,strlen(line));
+         if(pass){
+-            said=1026;middle=0x47323350;
++            said=1000+coverage;
+             sysctlbyname("kern.redwood.mali_gl_middle",NULL,NULL,&middle,sizeof(middle));
+             sysctlbyname("kern.redwood.mali_gl",NULL,NULL,&said,sizeof(said));
+         }

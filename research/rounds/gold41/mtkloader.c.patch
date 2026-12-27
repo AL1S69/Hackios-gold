@@ -1,0 +1,30 @@
+--- 
++++ 
+@@ -2319,7 +2319,7 @@
+ 		memset((void *)rd_pa, 0, rd_size);
+ 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
+ 	}
+-	out("GOLD40-SDROOT p2 read-only: return by 840s, watcher 870s\n");
++	out("GOLD41-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+ 	marker_set(MARK_DONE);
+ 	plog_flush();
+ 	watcher_start();
+@@ -2365,7 +2365,8 @@
+ 	ba->video.v_width = PANEL_W;
+ 	ba->video.v_height = PANEL_H;
+ 	ba->video.v_depth = 32;
+-	memcpy(ba->commandLine, XNU_BOOT_ARGS, sizeof(XNU_BOOT_ARGS));
++	_Static_assert(sizeof(XNU_BOOT_ARGS)<=sizeof(ba->commandLine),"boot argument overflow");
++    memcpy(ba->commandLine, XNU_BOOT_ARGS, sizeof(XNU_BOOT_ARGS));
+     if(gold23_gpu){
+         for(unsigned k=0;k+8<sizeof(XNU_BOOT_ARGS);k++) {
+             unsigned j=0;while(j<8 && ba->commandLine[k+j]==" mali=00"[j])j++;
+@@ -2483,7 +2484,7 @@
+ 	if (left >= 100) *digits++ = '0' + left / 100;
+ 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
+ 	*digits++ = '0' + left % 10; *digits = 0;
+-	out("GOLD40 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
++	out("GOLD41 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+ 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
+ 	plog_flush();
+ 	out("Jumping to XNU...\n");

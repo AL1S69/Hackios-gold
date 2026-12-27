@@ -1,0 +1,97 @@
+--- 
++++ 
+@@ -16,15 +16,48 @@
+     for(unsigned i=0;i<500;i++){unsigned r=wrap_read(0x8a8);if(r==~0u)return false;if(((r>>1)&7)==want)return true;delay(1);}return false;
+ }
+ static bool sample_pmic(unsigned reg,unsigned *v){
+-    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a && reg!=0x1d52 && reg!=0x1fae && reg!=0x1d56 && reg!=0x592 && reg!=0x594 && reg!=0x596 && reg!=0x598 && reg!=0x59c && reg!=0x59e)||!wait_wrap(0))return false;
++    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a && reg!=0x1d52 && reg!=0x1fae && reg!=0x1d56 && reg!=0x592 && reg!=0x594 && reg!=0x596 && reg!=0x598 && reg!=0x59c && reg!=0x59e && reg!=0x230c && reg!=0x2388 && reg!=0x2508 && reg!=0x2588 && reg!=0x2594 && reg!=0xd8a && reg!=0x1088)||!wait_wrap(0))return false;
+     wrap_cmd(0x880,reg);if(!wait_wrap(6))return false;
+     *v=wrap_read(0x894)&65535;wrap_cmd(0x8a4,1);return wait_wrap(0);
+ }
+ struct debounce34 {unsigned up,changed;bool held;};
+ static unsigned keylines;
++/* gold_diag=1: read-only, serialised with key sampling. No reads of off-domain peripherals. */
++static vm_offset_t spm41,dsi41;
++static bool diag41;
++
++static inline unsigned r41(vm_offset_t p,unsigned off){return *(volatile uint32_t *)(p+off);}
++static void probe41(unsigned tick){
++    if(!diag41)return;
++    unsigned a=r41(spm41,0x16c),b=r41(spm41,0x170),both=a&b;
++    if(a==~0u || b==~0u){diag41=false;return;}
++    redwood_host_keep_add("G41 power t=%u status=%x/%x display=%u audio=%u wifi_bt=%u ctl=%x/%x",tick,a,b,(both>>21)&1,(both>>22)&1,(both>>1)&1,r41(spm41,0x358),r41(spm41,0x304));
++    if(dsi41 && (both&(1u<<21)) && (r41(spm41,0x354)&0x1f)==0xd){
++        unsigned mode=r41(dsi41,0x14)&3,act=r41(dsi41,0x2c)&65535;
++        unsigned fp=r41(dsi41,0x28)&65535,sa=r41(dsi41,0x20)&65535,bp=r41(dsi41,0x24)&65535;
++        unsigned nominal=mode && act==2400 && sa==4 && bp==8 ? (fp==2452?60:fp==828?90:fp==20?120:0):0;
++        redwood_host_keep_add("G41 DSI mode=%u active=%u vsa=%u vbp=%u vfp=%u hfp_wc=%x table_hz=%u",mode,act,sa,bp,fp,r41(dsi41,0x58),nominal);
++    }else redwood_host_keep_add("G41 DSI not ready; read skipped");
++    unsigned clk=0,afe=0,adc=0,dac=0,rcv=0;
++    bool ok=sample_pmic(0x230c,&clk)&&sample_pmic(0x2388,&afe)&&sample_pmic(0x2508,&adc)&&sample_pmic(0x2588,&dac)&&sample_pmic(0x2594,&rcv);
++    redwood_host_keep_add("G41 codec ok=%u clkpd=%x UL_DL=%x ADC=%x DAC=%x DEC6=%x",ok?1u:0u,clk,afe,adc,dac,rcv);
++    unsigned car=0,cur=0,vol=0;
++    ok=sample_pmic(0xd9a,&car)&&sample_pmic(0xd8a,&cur)&&sample_pmic(0x1088,&vol);
++    redwood_host_keep_add("G41 battery raw ok=%u con0_soc=%u current=%x adc0=%x",ok?1u:0u,car>>9,cur,vol);
++}
++static void setup41(void){
++    unsigned on=0,spm=0,dsi=0;
++    if(!PE_parse_boot_argn("gold_diag",&on,sizeof(on))||on!=1)return;
++    if(!PE_parse_boot_argn("gold_spm",&spm,sizeof(spm))||spm!=0x10006000 || !PE_parse_boot_argn("gold_dsi",&dsi,sizeof(dsi))||dsi!=0x14013000)return;
++    spm41=ml_io_map(spm,0x1000);dsi41=ml_io_map(dsi,0x1000);
++    diag41=spm41 && spm41!=(vm_offset_t)-1;
++    if(dsi41==(vm_offset_t)-1)dsi41=0;
++}
++
+ /* Exactly one bounded, optional tactile test per boot on first volume-down.
+  * MT6359P: no selector, clock, reset, or charger writes. Only this thread owns PMIF. */
+ static bool pulse37;
++static unsigned hits41,cool41;
+ static bool set37(unsigned val){
+     if(val>1 || !wait_wrap(0))return false;
+     wrap_cmd(0x884,val&65535);wrap_cmd(0x880,(1u<<29)|0x1d52u);
+@@ -41,7 +74,9 @@
+     if(on)delay(20000);
+     bool off=false;
+     for(unsigned i=0;i<3 && !off;i++)off=set37(0)&&sample_pmic(0x1d52,&check)&&check==0;
+-    redwood_host_keep_add("G39 VIBR sel=%x on=%u off=%u",sel,on?1u:0u,off?1u:0u);
++    hits41++;cool41=50;
++    pulse37=on && off && hits41<12;
++    redwood_host_keep_add("G41 VIBR id=%u sel=%x on=%u off=%u",hits41,sel,on?1u:0u,off?1u:0u);
+ }
+ static void key34(struct debounce34 *s,unsigned button,bool pressed){
+     /* Do not synthesize a press from a stuck line or a key held during boot. */
+@@ -50,7 +85,7 @@
+     if(++s->changed<2)return;
+     s->changed=0;s->held=pressed;
+     redwood_touch_post(pressed?REDWOOD_BUTTON_DOWN:REDWOOD_BUTTON_UP,button,0,0);
+-    if(pulse37 && button==REDWOOD_BUTTON_VOLUME_DOWN && pressed)vibr37();
++    if(pulse37 && !cool41 && (button==REDWOOD_BUTTON_VOLUME_DOWN || button==REDWOOD_BUTTON_VOLUME_UP) && pressed)vibr37();
+     if(keylines++<40)redwood_host_keep_add("G34 key=%u down=%u",button,pressed?1u:0u);
+ }
+ /* Share the one PMIF reader with keys. No latch, charger or RTC writes. */
+@@ -111,6 +146,7 @@
+        wrap!=0x10026000 || keypad!=0x10010000){redwood_host_keep_add("G38 board resources rejected");return;}
+     gw=ml_io_map(wrap,0x1000);gk=ml_io_map(keypad,0x1000);
+     bool pm=gw && sample_pmic(0x40e,&test) && test==0x5aa5 && sample_pmic(8,&id) && id==0x5930 && sample_pmic(0x2a,&top) && top!=65535;
++    if(pm)setup41();
+     int use_rtc=0;
+     if(pm && PE_parse_boot_argn("gold_rtc",&use_rtc,sizeof(use_rtc)) && use_rtc==1)setclock38();
+     int requested=0;unsigned sel=0,en=0;
+@@ -127,13 +163,15 @@
+     unsigned count=0;
+     for(;;){
+         IOSleep(12);
++        if(cool41)cool41--;
+         if(gk)key34(&keys[2],REDWOOD_BUTTON_VOLUME_DOWN,!(*(volatile uint16_t*)(gk+4)&1));
+         if(!pm)continue;
+         if(count==0 || count==12 || count%1200==0)gold35_sample();
++        if(count==24 || count==2400 || count==9600 || count==24000 || count==48000)probe41(count);
+         count++;
+         if(!sample_pmic(0x2a,&top)||top==65535){
+             for(unsigned j=0;j<2;j++)if(keys[j].held)redwood_touch_post(REDWOOD_BUTTON_UP,j+1,0,0);
+-            gold35_capacity(-1,0);redwood_host_keep_add("G34 PMIC polling stopped");pm=false;continue;
++            pulse37=false;gold35_capacity(-1,0);redwood_host_keep_add("G34 PMIC polling stopped");pm=false;continue;
+         }
+         if(((prev^top)&10)&&changes++<16)redwood_host_keep_add("G34 TOPSTATUS=%x",top);
+         prev=top;

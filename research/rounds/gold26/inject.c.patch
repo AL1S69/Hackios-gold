@@ -1,0 +1,11 @@
+--- 
++++ 
+@@ -2189,7 +2189,7 @@
+             }
+         }
+         if(gate==1) {
+-            setenv("PAN_MESA_DEBUG","linear,noafbc,nocrc",1);
++            setenv("PAN_MESA_DEBUG","linear,nocache,noafbc,nocrc",1);
+             unsetenv("LIBGL_ALWAYS_SOFTWARE");unsetenv("GALLIUM_DRIVER");setenv("OSMESA_SOFTWARE","0",1);
+         } else {
+             setenv("OSMESA_SOFTWARE","1",1);setenv("LIBGL_ALWAYS_SOFTWARE","1",1);setenv("GALLIUM_DRIVER","softpipe",1);

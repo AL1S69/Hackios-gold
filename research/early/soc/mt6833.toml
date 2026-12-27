@@ -1,0 +1,58 @@
+# MediaTek Dimensity 6080 (MT6833). Where this chip's blocks are, shared by every
+# board with it. Values read from the Redmi Note 13 5G's live device tree
+# (fdt.dtb) and /proc/iomem; each line names the node it came from.
+#
+# NOTE: this is a first cut for a bring-up. The port's own SoC file for MT6768
+# (soc/mt6768.toml) is the reference for the keys; a block listed as "not found"
+# below has no node with that name in the MT6833 tree and is left out on purpose
+# (an address that was not read is never guessed).
+name = "mt6833"
+description = "MediaTek Dimensity 6080 (MT6833)"
+
+[platform]
+io_base = 0x0c000000                 # lowest block found (GIC), rounded down to 16 MB
+io_size = 0x0f000000                 # to past the highest block found (0x1a0xxxxx)
+gic_dist = 0x0c000000                # /interrupt-controller (arm,gic-v3): reg[0]
+gic_redist = 0x0c040000              # ... reg[1]
+uart0 = 0x11002000                   # /serial@11002000 (mediatek,mt6577-uart)
+cores = 8                            # /cpus: cpu@000 ... cpu@700
+core_shift = 8                       # reg 0x000, 0x100 ...: MPIDR affinity 1
+big_cores = [6, 7]                   # /cpus capacity-dmips-mhz; /proc/cpuinfo 0xd0b = Cortex-A76
+psci = "smc"                         # /psci: method
+
+[blocks]
+topckgen = 0x10000000                # /syscon@10000000 (mediatek,mt6833-topckgen)
+infracfg_ao = 0x10001000             # /syscon@10001000 (mediatek,mt6833-infracfg_ao)
+toprgu = 0x10007000                  # /watchdog@10007000 (mediatek,mt6833-wdt)
+apmixed = 0x1000c000                 # /syscon@1000C000 (mediatek,mt6833-apmixedsys)
+gpio = 0x10005000                    # /gpio@10005000
+spm = 0x10006000                     # /sleep@10006000 (power-controller@10006000)
+pwrap = 0x10026000                   # /pwrap@10026000
+keypad = 0x10010000                  # /kp@10010000
+scp_sram = 0x10500000                # /scp@10500000, reg[0]
+scp_cfg = 0x10724000                 # /scp@10500000, reg[1]
+scp_clkctrl = 0x10721000             # /scp@10500000, reg[2]
+ap_dma_btif_tx = 0x10217d80          # /btif@1100c000, reg[1] (AP DMA transmit channel)
+btif = 0x1100c000                    # /btif@1100c000, reg[0]
+spi2 = 0x11012000                    # /spi2@11012000
+msdc0 = 0x11230000                   # /mmc@11230000: the eMMC controller
+msdc1 = 0x11240000                   # /mmc@11240000: the SD card controller
+mali = 0x13000000                    # /mali@13000000 (Mali-G57 MC2)
+mmsys = 0x14000000                   # /syscon@14000000 (mediatek,mt6833-mmsys)
+disp_mutex0 = 0x14001000             # /disp_mutex@14001000 (mediatek,disp_mutex0)
+smi_common = 0x14002000              # /smi_disp_comm@14002000 (mediatek,mt6833-smi-common)
+disp_ovl0 = 0x14005000               # /disp_ovl0@14005000 (mediatek,mt6833-disp-ovl)
+conn = 0x18000000                    # /wifi@18000000, 0x100000
+conn_mcu = 0x18002000                # /consys@18002000, reg[0]
+conn_hif_on = 0x18007000             # /consys@18002000, reg[4]
+conn_top_misc_off = 0x180b1000       # /consys@18002000, reg[5]
+camsys = 0x1a000000                  # /syscon@1a000000 (mediatek,mt6833-camsys_main)
+smi_larb3 = 0x1a002000               # /smi_larb14@1a002000 (the camera larb at the MT6768 larb3 address)
+seninf = 0x1a004000                  # /seninf1@1a004000
+camsv0 = 0x1a092000                  # /camsv2_legacy@1a092000
+camsv1 = 0x1a093000                  # /camsv3_legacy@1a093000
+
+# Not present in this phone's tree under the names the port uses (read them from
+# the vendor's driver or the phone's DTBO when the feature that needs them is
+# reached): mipi_rx, mfgcfg, i2c2, i2c4, camsys_raw*, conn_wbg, conn_misc_on.
+# Touch is on SPI4 (/spi4@11018000: goodix-touch@0 and focaltech@0), not on I2C.

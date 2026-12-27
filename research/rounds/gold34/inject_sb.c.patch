@@ -1,0 +1,83 @@
+--- 
++++ 
+@@ -1160,7 +1160,7 @@
+ 	va_start(ap, format);
+ 	vsnprintf(line + 1, sizeof(line) - 1, format, ap);
+ 	va_end(ap);
+-	if (strstr(line,"hang")) gold_note("%s",line+1);
++	if (strstr(line,"hang") || strstr(line,"wallpaper:")) gold_note("%s",line+1);
+     sysctlbyname("kern.redwood.say", NULL, NULL, line, strlen(line));
+ }
+ 
+@@ -1183,6 +1183,7 @@
+ 		id path = (id)CFStringCreateWithCString(NULL, REDWOOD_WALLPAPER, kCFStringEncodingUTF8);
+ 
+ 		image = SEND1(id, objc_getClass("UIImage"), "imageWithContentsOfFile:", id, path);
++        if(path)CFRelease((CFTypeRef)path);
+ 		if (image != NULL) {
+ 			SEND(id, image, "retain");
+ 		}
+@@ -1193,13 +1194,14 @@
+ 		}
+ 	}
+ 	cg = SEND(id, image, "CGImage");
++    if(!cg){gold_note("G34 wallpaper: invalid image");return;}
+ 	windows = window && class_getClassMethod(window, all) ? ((id (*)(Class, SEL, BOOL, BOOL))objc_msgSend)(window, all, 1, 0) : NULL;
+ 	count = windows ? SEND(long, windows, "count") : 0;
+ 	for (long i = 0; i < count; i++) {
+ 		id w = SEND1(id, windows, "objectAtIndex:", long, i);
+ 		const char *name = object_getClassName(w);
+ 
+-		if (strstr(name, "Wallpaper") != NULL) {
++		if (strstr(name, "Wallpaper") != NULL && !strstr(name,"Effect")) {
+ 			/*
+ 			 * As a layer of its own ON TOP of everything in the window: the window is all
+ 			 * wallpaper, and what PosterBoard would have drawn into it is hosted by a layer of
+@@ -1210,7 +1212,8 @@
+ 			struct { double x, y, w, h; } bounds = ((typeof(bounds) (*)(id, SEL))objc_msgSend)(root, sel_registerName("bounds"));
+ 			id sublayers = SEND(id, root, "sublayers");
+ 
+-			((void (*)(id, SEL, typeof(bounds)))objc_msgSend)(layer, sel_registerName("setFrame:"), bounds);
++			if(!root || !layer || bounds.w<1 || bounds.h<1)continue;
++            ((void (*)(id, SEL, typeof(bounds)))objc_msgSend)(layer, sel_registerName("setFrame:"), bounds);
+ 			SEND1(void, layer, "setContents:", id, cg);
+ 			SEND1(void, layer, "setContentsGravity:", id, (id)CFSTR("resizeAspectFill"));
+ 			SEND1(void, root, "addSublayer:", id, layer);
+@@ -1229,7 +1232,8 @@
+ 			id layer = SEND(id, objc_getClass("CALayer"), "layer");
+ 			struct { double x, y, w, h; } bounds = ((typeof(bounds) (*)(id, SEL))objc_msgSend)(root, sel_registerName("bounds"));
+ 
+-			((void (*)(id, SEL, typeof(bounds)))objc_msgSend)(layer, sel_registerName("setFrame:"), bounds);
++			if(!root || !layer || bounds.w<1 || bounds.h<1)continue;
++            ((void (*)(id, SEL, typeof(bounds)))objc_msgSend)(layer, sel_registerName("setFrame:"), bounds);
+ 			SEND1(void, layer, "setContents:", id, cg);
+ 			SEND1(void, layer, "setContentsGravity:", id, (id)CFSTR("resizeAspectFill"));
+ 			SEND1(void, layer, "setZPosition:", double, -1000.0);
+@@ -1238,7 +1242,8 @@
+ 			put++;
+ 		}
+ 	}
+-	if (put != 0 || attempt >= 6) {
++	if(put)gold_note("G34 wallpaper: attached=%d attempt=%d",put,attempt);
++    if (put != 0 || attempt >= 6) {
+ 		if (put == 0) {
+ 			for (long i = 0; i < count; i++) {
+ 				keep_line("redwood: wallpaper: none put; window %s", object_getClassName(SEND1(id, windows, "objectAtIndex:", long, i)));
+@@ -1247,7 +1252,7 @@
+ 		done = 1;
+ 		return;
+ 	}
+-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+ 		put_wallpaper(attempt + 1);
+ 	});
+ }
+@@ -1937,7 +1942,7 @@
+ 		if (sysctlbyname("kern.bootargs", args, &size, NULL, 0) != 0 || (arg = strstr(args, "sb_wallpaper=0")) == NULL ||
+ 		    (arg != args && arg[-1] != ' ')) {
+ 			if (access(REDWOOD_WALLPAPER, R_OK) == 0) {
+-				dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++				dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+ 					put_wallpaper(0);
+ 				});
+ 			}

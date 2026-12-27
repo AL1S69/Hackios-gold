@@ -1,0 +1,150 @@
+--- 
++++ 
+@@ -252,6 +252,7 @@
+  * little crooked, here and there and never in the same places twice. By default every pixel of the
+  * panel is worked out from the four of the picture around where it falls (bilinear).
+  */
++static TUNABLE(uint32_t, gGoldDirty, "gold_dirty", 0);
+ static TUNABLE(uint32_t, gFilter, "fb_filter", 1);
+ static TUNABLE(uint32_t, gRefreshHz, "fb_hz", kFBRefreshHz);
+ static TUNABLE(uint32_t, gOnTheBeat, "fb_beat", 1);
+@@ -404,6 +405,11 @@
+ 	uint64_t        fStatWaiting;           /* how long frames waited for the GPU here */
+ 	/* how the display is doing: frames and time spent drawing them here since fStatSince */
+ 	uint32_t        fStatFrames;
++    uint32_t g38Short, g38Long, g38Slow, g38Idle;
++    uint32_t *shadow38;
++    uint8_t changed38[1624];
++    bool valid38, single38;
++    unsigned reused38, tested38;
+ 	uint64_t        fStatSince, fStatDrawing;
+ 	/* ... and how evenly: the time from each frame to the next, counted by the millisecond (the last count: longer) */
+ 	uint64_t        fLastFrame;
+@@ -1008,6 +1014,12 @@
+ 	fColumn = IONewZero(uint32_t, fPanelWidth);
+ 	fColumnWeight = IONewZero(uint16_t, fPanelWidth);
+ 	fDiff = gDiff != 0;
++    shadow38=NULL; valid38=false;single38=false;
++    g38Short=g38Long=g38Slow=g38Idle=reused38=tested38=0;
++    if(gGoldDirty==1 && fWidth==750 && fHeight==1624 && fPanelWidth==1080 && fPanelHeight==2400 && !fDiff && !gFlipOn){
++        shadow38=IONew(uint32_t,750*1624);
++        redwood_host_keep_add("G38 source shadow=%u",shadow38?1u:0u);
++    }
+ 	fDiffLeft = fDiffTop = ~0u;
+ 	IOLog("MiniIOMobileFramebuffer: display %ux%u on a panel of %ux%u (%u bytes per row)\n", fWidth, fHeight,
+ 	    fPanelWidth, fPanelHeight, fRowBytes);
+@@ -1132,12 +1144,10 @@
+ static inline uint32_t
+ blend(uint32_t a, uint32_t b, uint32_t w)
+ {
+-    /* One multiply for four independent 16-bit lanes, scalar AArch64. */
+-    const uint64_t mask=0x00ff00ff00ff00ffULL;
+-    uint64_t x=((uint64_t)a | ((uint64_t)a<<24))&mask;
+-    uint64_t y=((uint64_t)b | ((uint64_t)b<<24))&mask;
+-    uint64_t v=(((x<<8)+(y-x)*w)>>8)&mask;
+-    return (uint32_t)(v | (v>>24));
++	uint32_t rb = ((a & 0xff00ff) * (256 - w) + (b & 0xff00ff) * w) >> 8 & 0xff00ff;
++	uint32_t ga = ((a >> 8 & 0xff00ff) * (256 - w) + (b >> 8 & 0xff00ff) * w) & 0xff00ff00;
++
++	return rb | ga;
+ }
+ 
+ /*
+@@ -1162,6 +1172,7 @@
+ 	uint32_t        stride;
+ 	int32_t         sx, sy, sw, sh, px0, py0, px1, py1, cx0, cx1;
+ 	bool            filter, unscaled;
++    const uint8_t *changes;
+ };
+ 
+ void
+@@ -1192,7 +1203,8 @@
+ 			uint32_t row = (uint32_t) (at >> 8), weight = (uint32_t) (at & 255);
+ 			const uint32_t * upper = (const uint32_t *) (pixels + (size_t) (sy + row) * stride) + sx;
+ 
+-			if (weight == 0 || row + 1 >= (uint32_t) sh) {
++			if(job->changes && !job->changes[row] && (weight==0 || row+1>=(uint32_t)sh || !job->changes[row+1]))continue;
++            if (weight == 0 || row + 1 >= (uint32_t) sh) {
+ 				from = upper;
+ 			} else {
+ 				const uint32_t * lower = (const uint32_t *) (pixels + (size_t) (sy + row + 1) * stride) + sx;
+@@ -1203,7 +1215,7 @@
+ 				for (uint32_t c = first; c <= last; c++) {
+ 					uint32_t a = upper[c], b = lower[c];
+ 
+-					mixed[c] = (a==b) ? a : blend(a, b, weight);           /* (most of a screen is the same as next to it) */
++					mixed[c] = blend(a, b, weight);           /* (most of a screen is the same as next to it) */
+ 				}
+ 				from = blendRow;
+ 			}
+@@ -1232,8 +1244,7 @@
+ 			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {
+ 				uint32_t c = column[i], w = weights[i], a = from[c];
+ 
+-				uint32_t b = from[c + (w != 0)];
+-                out[i] = (a==b) ? a : blend(a,b,w);
++				out[i] = blend(a, from[c + (w != 0)], w);
+ 			}
+ 		} else {
+ 			for (int32_t x = cx0; x < cx1; x++) {
+@@ -1366,6 +1377,22 @@
+ 	job.cx0 = cx0;
+ 	job.cx1 = cx1;
+ 	job.filter = filter;
++    job.changes=NULL;
++    /* Xaga source-row skip, single buffer only. Snapshot before dispatch: the
++     * presenter alone mutates it and every worker reads the same complete copy. */
++    if(single38 && filter && sw==750 && sh==1624 && !sx && !sy && !dx && !dy && dw==750 && dh==1624 &&
++       job.stride>=3000 && s->info.width==750 && s->info.height==1624 && cx0==0 && cx1==1080 && py0==0 && py1==2400){
++        unsigned same=0;
++        for(unsigned i=0;i<1624;i++){
++            const uint8_t *row=job.pixels+(size_t)i*job.stride;
++            uint32_t *save=shadow38+i*750;
++            bool skip=valid38 && !memcmp(row,save,3000);
++            changed38[i]=!skip;
++            if(skip)same++;else memcpy(save,row,3000);
++        }
++        reused38+=same;tested38+=1624;
++        job.changes=changed38;job.pixels=(const uint8_t*)shadow38;job.stride=3000;valid38=true;
++    }else valid38=false;
+ 	job.unscaled = px1 - px0 == sw && py1 - py0 == sh && cx1 > cx0;     /* (cut at the sides: fbfit=3) */
+ 	if (fThreads <= 1 || fDiff || fHelpersStarted + 1 < fThreads) {
+ 		drawRows(&job, py0, py1, fBlendRow);
+@@ -1699,8 +1726,9 @@
+ 	IOLockLock(fLock);
+ 	if (fLastFrame != 0) {
+ 		absolutetime_to_nanoseconds(began - fLastFrame, &nanos);
+-		nanos /= NSEC_PER_MSEC;
+-		if (nanos >= FRAME_PAUSE) {
++		if(nanos<17500000)g38Short++;else if(nanos<34000000)g38Long++;else if(nanos<100000000)g38Slow++;else g38Idle++;
++        nanos /= NSEC_PER_MSEC;
++        if (nanos >= FRAME_PAUSE) {
+ 			fFramePauses++;
+ 		} else {
+ 			fFrameTimes[nanos < FRAME_TIMES ? nanos : FRAME_TIMES]++;
+@@ -1725,7 +1753,10 @@
+ 		 */
+ 		dispDump();
+ 	}
+-	bool goldEmpty = true;
++	single38=shadow38 && !fFlip && surfaces[0] && swapWord(swap,SWAP_SURFACE(0)) && surfaces[0]->info.bytesPerElement==4 && surfaces[0]->info.planeCount==0;
++    for(unsigned i=1;i<SWAP_LAYERS;i++)if(swapWord(swap,SWAP_SURFACE(i)))single38=false;
++    if(!single38 || __atomic_load_n(&goldBlank,__ATOMIC_SEQ_CST) || !(fSwapsShown%90))valid38=false;
++    bool goldEmpty = true;
+ 	for (unsigned j=0; j<SWAP_LAYERS; ++j) if (swapWord(swap, SWAP_SURFACE(j))) goldEmpty = false;
+ 	const bool goldClear = goldEmpty && (set & 1) && fGraphics && (goldHold || goldWake);
+ 	const bool goldKeep = goldClear && goldHold && !fFlip;
+@@ -1928,7 +1959,12 @@
+ 			fDiffLeft = fDiffTop = ~0u;
+ 			fDiffRight = fDiffBottom = 0;
+ 		}
+-		fStatFrames = 0;
++		if(g34reports<100 && g38Short+g38Long+g38Slow>=100)
++            redwood_host_keep_add("G38 frame gaps <17.5=%u <34=%u <100=%u idle=%u",g38Short,g38Long,g38Slow,g38Idle);
++        if(tested38 && g34reports<100)redwood_host_keep_add("G38 unchanged rows=%u/%u",reused38,tested38);
++        reused38=tested38=0;
++        g38Short=g38Long=g38Slow=g38Idle=0;
++        fStatFrames = 0;
+ 		fStatDrawing = 0;
+ 		fStatSince = 0;
+ 	}

@@ -1,0 +1,62 @@
+--- 
++++ 
+@@ -1,4 +1,4 @@
+-/* Gold MT6833: KPD matrix 0 and MT6359-family TOPSTATUS. No PMIC register writes. */
++/* Gold MT6833: KPD matrix 0 and MT6359-family TOPSTATUS. Only VIBR enable is touched if the inherited voltage is correct. */
+ #include <kern/clock.h>
+ #include <kern/thread.h>
+ #include <libkern/libkern.h>
+@@ -16,12 +16,33 @@
+     for(unsigned i=0;i<500;i++){unsigned r=wrap_read(0x8a8);if(r==~0u)return false;if(((r>>1)&7)==want)return true;delay(1);}return false;
+ }
+ static bool sample_pmic(unsigned reg,unsigned *v){
+-    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a)||!wait_wrap(0))return false;
++    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a && reg!=0x1d52 && reg!=0x1fae && reg!=0x1d56)||!wait_wrap(0))return false;
+     wrap_cmd(0x880,reg);if(!wait_wrap(6))return false;
+     *v=wrap_read(0x894)&65535;wrap_cmd(0x8a4,1);return wait_wrap(0);
+ }
+ struct debounce34 {unsigned up,changed;bool held;};
+ static unsigned keylines;
++/* Exactly one bounded, optional tactile test per boot on first volume-down.
++ * MT6359P: no selector, clock, reset, or charger writes. Only this thread owns PMIF. */
++static bool pulse37;
++static bool set37(unsigned val){
++    if(!wait_wrap(0))return false;
++    wrap_cmd(0x884,val&65535);wrap_cmd(0x880,(1u<<29)|0x1d52u);
++    delay(50);return wait_wrap(0);
++}
++static void vibr37(void){
++    unsigned sel=0,old=0,mon=0,check=0;
++    pulse37=false;
++    if(!sample_pmic(0x1fae,&sel)||!sample_pmic(0x1d52,&old)||!sample_pmic(0x1d56,&mon)||
++       ((sel>>8)&15)!=11 || old!=0 || mon==65535 || (mon&1)){
++        redwood_host_keep_add("G37 VIBR skip sel=%x en=%x mon=%x",sel,old,mon);return;
++    }
++    bool on=set37(1) && sample_pmic(0x1d52,&check) && check==1;
++    if(on)delay(12000);
++    bool off=false;
++    for(unsigned i=0;i<3 && !off;i++)off=set37(0)&&sample_pmic(0x1d52,&check)&&check==0;
++    redwood_host_keep_add("G37 VIBR pulse on=%u off=%u",on?1u:0u,off?1u:0u);
++}
+ static void key34(struct debounce34 *s,unsigned button,bool pressed){
+     /* Do not synthesize a press from a stuck line or a key held during boot. */
+     if(s->up<5){s->up=pressed?0:s->up+1;return;}
+@@ -29,6 +50,7 @@
+     if(++s->changed<2)return;
+     s->changed=0;s->held=pressed;
+     redwood_touch_post(pressed?REDWOOD_BUTTON_DOWN:REDWOOD_BUTTON_UP,button,0,0);
++    if(pulse37 && button==REDWOOD_BUTTON_VOLUME_DOWN && pressed)vibr37();
+     if(keylines++<40)redwood_host_keep_add("G34 key=%u down=%u",button,pressed?1u:0u);
+ }
+ /* Share the one PMIF reader with keys. No latch, charger or RTC writes. */
+@@ -56,6 +78,10 @@
+     unsigned test=0,id=0,top=0,changes=0,prev=0;
+     gw=ml_io_map(0x10026000,0x1000);gk=ml_io_map(0x10010000,0x1000);
+     bool pm=gw && sample_pmic(0x40e,&test) && test==0x5aa5 && sample_pmic(8,&id) && id==0x5930 && sample_pmic(0x2a,&top) && top!=65535;
++    int requested=0;unsigned sel=0,en=0;
++    pulse37=pm && PE_parse_boot_argn("gold_vib",&requested,sizeof(requested)) && requested==1 &&
++        sample_pmic(0x1fae,&sel) && sample_pmic(0x1d52,&en);
++    redwood_host_keep_add("G37 VIBR sel=%x en=%x probe=%u",sel,en,pulse37?1u:0u);
+     prev=top;
+     redwood_host_keep_add("G34 keys PMIC=%x valid=%u top=%x KPD=%x",id,pm?1u:0u,top,gk?(unsigned)*(volatile uint16_t*)(gk+4):0u);
+     unsigned count=0;

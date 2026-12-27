@@ -1,0 +1,100 @@
+--- 
++++ 
+@@ -832,7 +832,9 @@
+ 	static uint8_t block[BLOCK];
+ 
+ 	memset(&old, 0, sizeof(old));
+-	best = newest(&old);
++	gv_note("G29 VAR reading headers");
++    best = newest(&old);
++    gv_note("G29 VAR headers read");
+     if(gv_bad_header && best<0)return 0;
+ 	slot = best < 0 ? 0 : (best + 1) % SLOTS;
+ 	printf("var_store: saving into slot %d (slot %d holds generation %llu)\n", slot, best,
+@@ -843,7 +845,8 @@
+ 	if (!device_write(slot_at(slot), block, BLOCK)) {
+ 		return 0;
+ 	}
+-	stream_start(slot, 0);
++	gv_note("G29 VAR inactive header invalidated");
++    stream_start(slot, 0);
+ 	entries = 0;
+ 	last_saved_at = best < 0 ? 0 : old.seconds;
+ 	changed_entries = changed_bytes = 0;
+@@ -853,11 +856,13 @@
+ 	memset(links, 0, LINKS * sizeof(*links));
+ 	skipped_kinds = skipped_big = 0;
+ 	strcpy(path, ROOT);
+-	if (!pack_tree("") || !out_flush(1)) {
++	gv_note("G29 VAR pack start");
++    if (!pack_tree("") || !out_flush(1)) {
+ 		return 0;
+ 	}
+ 	memset(&h, 0, sizeof(h));
+-	memcpy(h.magic, HEAD_MAGIC, sizeof(h.magic));
++	gv_note("G29 VAR payload written");
++    memcpy(h.magic, HEAD_MAGIC, sizeof(h.magic));
+ 	h.version = HEAD_VERSION;
+ 	h.slot = (uint32_t)slot;
+ 	h.generation = (best < 0 ? 0 : old.generation) + 1;
+@@ -1275,9 +1280,10 @@
+ 		printf("var_store: %s: %s\n", DEVICE, strerror(errno));
+ 		return 0;
+ 	}
+-	ok = claim() && save();
+-	release();
+-	close(fd);
++	gv_note("G29 VAR open ok");
++    ok=claim();
++    if(ok){gv_note("G29 VAR claimed");ok=save();release();}else gv_note("G29 VAR claim refused");
++    close(fd);
+ 	fd = -1;
+ 	return ok;
+ }
+@@ -1289,7 +1295,7 @@
+     if(lstat(GV_READY,&st)!=0 || (st.st_mode&S_IFMT)!=S_IFREG || st.st_uid!=0) {gv_note("G27 VAR RAM only; no restore marker");return 0;}
+     gv_note("G27 VAR watcher started");
+ 	uint64_t last = 0;
+-	int asked = 0;
++	int asked = 0;unsigned ticks=0;
+ 
+ 	fd = open(DEVICE, O_RDWR, 0);
+ 	if (fd < 0) {
+@@ -1303,7 +1309,8 @@
+ 		printf("var_store: this kernel does not keep the data volume (%s)\n", strerror(errno));
+ 		return 0;
+ 	}
+-	printf("var_store: watching: the volume is saved when the run ends%s\n",
++	gv_note("G29 VAR registered");
++    printf("var_store: watching: the volume is saved when the run ends%s\n",
+ 	    seconds > 0 ? ", and in between" : "");
+ 	{
+ 		struct timeval tv = { 0, 0 };
+@@ -1314,13 +1321,16 @@
+ 	for (;;) {
+ 		struct timeval tv = { 0, 0 };
+ 		int state = VAR_SAVE_NONE;
++        if(ticks==0 || ticks==100 || ticks==600)gv_note("G29 VAR heartbeat");
+ 
+ 		if (sysctl_int("kern.redwood.var_save", &state) == 0 && state == VAR_SAVE_WANTED) {
+ 			asked = 1;
+ 		}
+ 		gettimeofday(&tv, NULL);
+-		if (asked || (seconds > 0 && (uint64_t)tv.tv_sec - last >= (uint64_t)seconds)) {
+-			int ok = save_once();
++		if (asked || (seconds > 0 && (ticks >= (unsigned)seconds*10 || ((uint64_t)tv.tv_sec>=last && (uint64_t)tv.tv_sec-last >= (uint64_t)seconds)))) {
++            ticks=0;
++			gv_note(asked?"G29 VAR final save begin":"G29 VAR periodic save begin");
++            int ok = save_once();
+             gv_note(ok?"G27 VAR commit verified":"G27 VAR save failed");
+ 
+ 			if (!ok) {
+@@ -1333,7 +1343,7 @@
+ 				return ok;
+ 			}
+ 		}
+-		usleep(100000);
++		if(usleep(100000)==0)ticks++;else if(errno!=4){gv_note("G29 VAR sleep error");return 0;}
+ 	}
+ }
+ 

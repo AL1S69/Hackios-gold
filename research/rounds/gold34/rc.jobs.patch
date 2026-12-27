@@ -1,0 +1,8 @@
+--- 
++++ 
+@@ -1,4 +1,4 @@
+ /redwood/bin/gl_test 0 128 128 &
+ # G14: Xaga rwtouch via com.redwood.demo, timed from userland start
+-/redwood/bin/rwtouch wait 35 button home wait 45 button home wait 65 button home wait 55 button home wait 60 button home &
++/redwood/bin/rwtouch wait 35 button home &
+ /bin/ps -A

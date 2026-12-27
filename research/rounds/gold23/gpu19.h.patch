@@ -1,0 +1,14 @@
+--- 
++++ 
+@@ -108,7 +108,10 @@
+                     uint32_t as=rd32(G16_GPU+0x18),js=rd32(G16_GPU+0x1c),mmu=rd32(G16_GPU+0x14);
+                     g16_field(" shader=",sh);g16_field(" tiler=",tiler);g16_field(" L2=",l2);
+                     g16_field(" AS=",as);g16_field(" JS=",js);g16_field(" MMU=",mmu);
+-                    identified=sh==5 && (tiler&1) && (l2&1) && (as&1) && (js&3)==3 && mmu!=~0u && mmu;
++                    identified=id==0x90930010 && sh==5 && tiler==1 && l2==1 && as==255 && js==7 && mmu==0x2830;
++                    if(identified && g19_ready(way) && g18_rail_ok() && !(rd32(G16_CFG)&1)) {
++                        out("\nG23 handoff G57 to XNU; domains retained\n");plog_flush();return 23;
++                    }
+                 }
+                 out("\n");plog_flush();
+             }

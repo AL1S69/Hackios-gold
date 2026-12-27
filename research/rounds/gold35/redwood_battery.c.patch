@@ -1,0 +1,14 @@
+--- 
++++ 
+@@ -196,3 +196,11 @@
+ 	printf("battery: Qualcomm UEFI cache at pa %#llx; polling every 5 seconds\n", shared_pa);
+ 	if (kernel_thread_start(battery_thread, NULL, &thread) == KERN_SUCCESS) thread_deallocate(thread);
+ }
++
++/* Only capacity and presence are known. No charge direction or temperature implied. */
++void gold35_capacity(int soc,int present);
++void gold35_capacity(int soc,int present){
++    battery_present=present==1;
++    battery_charger_present=-1;battery_charging=-1;
++    battery_soc_percent=present && soc>=0 && soc<=100 ? soc : -1;
++}

@@ -1,0 +1,22 @@
+{
+  "kernel": {
+    "bytes": 14715600,
+    "sha256": "d839afcfb6ad37bf579b76f17e69e06f123b57b66fd020b4bf5a70e7191a45ae"
+  },
+  "mtkloader.bin": {
+    "bytes": 108496,
+    "sha256": "5e2e497931f59ef23d321c9af6de336213537e51555756290ee37480711586c0"
+  },
+  "root.apfs": {
+    "bytes": 6057984,
+    "sha256": "82bbe7ac41ded4411b58037f444bbce0476e697447c351c3c249034af7df4783"
+  },
+  "flashboot.apfs": {
+    "bytes": 4194304,
+    "sha256": "23c9830289d280d4fa70cea5170284c7355df1fc830891932117422f7e40f08c"
+  },
+  "GOLD50.img": {
+    "bytes": 25387008,
+    "sha256": "8ec80db61ca3319ee7f299e7e8db6e053750aa98bfa19acdf43636c7e8dff831"
+  }
+}

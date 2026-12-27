@@ -1,0 +1,65 @@
+--- 
++++ 
+@@ -105,45 +105,14 @@
+     write(say_fd, line, (size_t)n);
+ }
+ 
+-/*
+- * H28: a long press directly queues one finite RAM tap.  This is a bridge while
+- * CoreHaptics/hapticd do not reach the RedwoodAudio HAL Actuator; the kernel
+- * path is the same XAGA_HAPTIC_SUBMIT ABI that H25 verified by hand.
+- */
+-static uint64_t xaga_haptic_last;
+-static void
+-xaga_haptic_trigger(void)
+-{
+-	mach_timebase_info_data_t tb;
+-	uint64_t now, interval;
+-	int fd, rc;
+-	struct xaga_haptic_caps caps = {0};
+-	struct xaga_haptic_request request = {0};
+-
+-	mach_timebase_info(&tb);
+-	if (tb.numer == 0) {
+-		return;
+-	}
+-	now = mach_absolute_time();
+-	interval = 250000000ULL * tb.denom / tb.numer;
+-	if (xaga_haptic_last != 0 && now - xaga_haptic_last < interval) {
+-		return;
+-	}
+-	xaga_haptic_last = now;
+-	fd = open("/dev/redwood-haptic", O_WRONLY | O_CLOEXEC);
+-	if (fd < 0) {
+-		say("XAGA SB HAPTIC: open: %d\n", errno);
+-		return;
+-	}
+-	rc = ioctl(fd, XAGA_HAPTIC_GET_CAPS, &caps);
+-	if (rc == 0 && caps.abi_version == XAGA_HAPTIC_ABI_VERSION) {
+-		request.abi_version = XAGA_HAPTIC_ABI_VERSION;
+-		request.peak = 4096;
+-		rc = ioctl(fd, XAGA_HAPTIC_SUBMIT, &request);
+-	}
+-	say("XAGA SB HAPTIC: long press rc=%d errno=%d seq=%u peak=%u\n",
+-	    rc, errno, request.sequence, request.peak);
+-	close(fd);
++/* Reuse the existing SpringBoard long-press recognizer, not a global HID hook. */
++static void xaga_haptic_trigger(void){
++    int saved=errno;
++    int fd=open("/dev/redwood-haptic-motor",O_WRONLY|O_NONBLOCK|O_CLOEXEC);
++    unsigned char req[]={0xaa,1};int rc=fd<0?-1:(int)write(fd,req,sizeof(req));
++    int err=rc==2?0:errno;if(fd>=0)close(fd);
++    static unsigned logs;if(__atomic_fetch_add(&logs,1u,__ATOMIC_RELAXED)<10)gold_note("G47 SB long press write=%d errno=%d",rc,err);
++    errno=saved;
+ }
+ 
+ typedef void (*gesture_state_fn)(id, SEL, long);
+@@ -179,7 +148,7 @@
+ 	}
+ 	xaga_original_gesture_state = (gesture_state_fn)method_getImplementation(method);
+ 	method_setImplementation(method, (IMP)xaga_gesture_state);
+-	say("XAGA SB HAPTIC: long press -> direct /dev/redwood-haptic (one 30 ms pulse, 250 ms minimum)\n");
++	gold_note("G47 SB long press installed");
+ }
+ 
+ /*

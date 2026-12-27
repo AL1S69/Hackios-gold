@@ -1,0 +1,46 @@
+--- 
++++ 
+@@ -1052,7 +1052,9 @@
+ 	if (count > (sd_blocks - block) * 512) {
+ 		count = (uint32_t)((sd_blocks - block) * 512);
+ 	}
+-	lck_mtx_lock(&sd_lock);
++	uint64_t begin41=mach_absolute_time();
++    lck_mtx_lock(&sd_lock);
++    uint64_t locked41=mach_absolute_time();
+     if (!sd_card_ready) error=EIO;
+     while (done < count && error == 0) {
+ 		uint32_t blocks = (count - done) / 512;
+@@ -1137,6 +1139,15 @@
+ 		done += blocks * 512;
+ 	}
+ 	sd_reads++;sd_total_blocks+=done/512;
++    static uint64_t sum41,max41,wait41,slow41;
++    uint64_t dur41=0,lock41=0;
++    absolutetime_to_nanoseconds(mach_absolute_time()-locked41,&dur41);
++    absolutetime_to_nanoseconds(locked41-begin41,&lock41);
++    sum41+=dur41;wait41+=lock41;if(dur41>max41)max41=dur41;if(dur41>=11000000)slow41++;
++    if(!(sd_reads%4096) || error){
++        redwood_host_keep_add("G41 sd reads=%llu io_ms=%llu lock_ms=%llu max_us=%llu over11=%llu err=%d",sd_reads,sum41/1000000ull,wait41/1000000ull,max41/1000ull,slow41,error);
++        sum41=max41=wait41=slow41=0;
++    }
+     if(sd_reads==1 || !(sd_reads%8192))redwood_host_keep_add("G36 sd0 requests=%llu MiB=%llu retry=%llu",sd_reads,sd_total_blocks>>11,sd_retries);
+     lck_mtx_unlock(&sd_lock);
+     buf_setresid(bp, buf_count(bp) - done);
+@@ -1241,13 +1252,13 @@
+     int slots38=0;
+     if(PE_parse_boot_argn("gold_slots",&slots38,sizeof(slots38)) && slots38==1)for(unsigned slot=0;slot<2;slot++){
+         uint64_t lba=GV_FIRST+(GV_END-GV_FIRST)/2*slot;
+-        if(!sd_read_blocks(lba,1,hdr36)){
++        if(!sd_read_blocks(lba,8,hdr36)){
+             redwood_host_keep_add("G38 slot %u unavailable",slot);
+             if(!sd_identify() || !gold36_valid())return ENXIO;
+             break;
+         }
+-        unsigned nz=0;for(unsigned j=0;j<128;j++)nz|=hdr36[j];
+-        redwood_host_keep_add("G38 slot=%u lba=%llu blank=%u read-only",slot,lba,nz==0?1u:0u);
++        unsigned nz=0;for(unsigned j=0;j<1024;j++)nz|=hdr36[j];
++        redwood_host_keep_add("G41 slot=%u lba=%llu header4k_blank=%u read-only",slot,lba,nz==0?1u:0u);
+     }
+     sd_card_ready=true;
+     printf("G36 sd0: p2 read-only APFS LBA %llu blocks %llu; no md0 copy\n",sd_lba,sd_blocks);
