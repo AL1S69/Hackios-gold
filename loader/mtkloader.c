@@ -2322,7 +2322,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 		memset((void *)rd_pa, 0, rd_size);
 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
 	}
-	out("GOLD50-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+	out("GOLD51-SDROOT p2 read-only: return by 840s, watcher 870s\n");
 	marker_set(MARK_DONE);
 	plog_flush();
 	watcher_start();
@@ -2487,7 +2487,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 	if (left >= 100) *digits++ = '0' + left / 100;
 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
 	*digits++ = '0' + left % 10; *digits = 0;
-	out("GOLD50 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+	out("GOLD51 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
 	plog_flush();
 	out("Jumping to XNU...\n");

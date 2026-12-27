@@ -67,7 +67,7 @@ static void timer48(int left){
  fb_rect(70,1880,940,140,INK);art48(x,1896,sm[left/10],MINT,INK);art48(x+26,1896,sm[left%10],MINT,INK);art48(x+69,1900,&autoa,ICE,INK);
  round48(76,1982,928,12,6,0xff26364e);round48(76,1982,928*left/60,12,6,MINT);
 }
-static void go48(int i){
- fb_rect(0,1860,1080,185,INK);art48((1080-go.w)/2,1910,&go,MINT,INK);
- if(i<0){fb_rect(0,1860,1080,185,INK);art48((1080-fail.w)/2,1910,&fail,ICE,INK);}
+static void dismiss51(void){
+ /* Opaque black, not transparent: LK may still have pixel alpha enabled. */
+ fb_rect(0,0,1080,2400,0xff000000u);
 }

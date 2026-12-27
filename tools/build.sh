@@ -15,14 +15,12 @@ case ${1:-test} in
    ;;
  loader)
    cp -r loader "$D/loader";mkdir "$D/xnuloader";cp "$I/xnuloader/identity.h" "$D/xnuloader/";cp "$I/loader/touchfw.h" "$D/loader/"
-   # Match the verified GOLD48 link layout; only relabel after linking, as GOLD49 did.
-   sed -i 's/GOLD50/GOLD48/g' "$D/loader/mtkloader.c"
    (cd "$D/loader";bash build.sh -DMENU_DEFAULT_XNU=0 -DXNU_ROOT_EMMC=0 -DXNU_ROOT_SD=1 -DXNU_CORES=7 -DXNU_WATCH_SECONDS=870 -DXNU_WDT_SECONDS=0 -DXNU_RETURN_AFTER='"810"' -DXNU_EXTRA_ARGS='"cpus=7 small_cores_after=0 mali=00 gpu=0 metal=0 gl=1 caenv=OSMESA_SOFTWARE=1 goldvar=0 var_store=0 fbscale=2 fbtrace=1 fbshot=0 fb_hz=90 gold_hz=90 fb_threads=5 fb_queue=3 fb_beat=1 gold_vib=2 gold_keys=1 gold_rtc=1 gold_slots=1 gold_dirty=0 gold_mailbox=1 gold_board=6833 gold_wrap=0x10026000 gold_kpd=0x10010000 gold_diag=1 gold_spm=0x10006000 gold_dsi=0x14013000 sb_wallpaper=1 touchscreen=5 gold_hold=1 gold_wake=1 fb_flip=0"')
    python3 - "$D/loader/mtkloader.bin" <<'PY'
 from pathlib import Path
 import sys
-b=Path(sys.argv[1]).read_bytes();assert b'GOLD48-SDROOT' in b
-Path('out/mtkloader.bin').write_bytes(b.replace(b'GOLD48',b'GOLD50'))
+b=Path(sys.argv[1]).read_bytes();assert b'GOLD51-SDROOT' in b
+Path('out/mtkloader.bin').write_bytes(b)
 PY
    ;;
  root)
@@ -34,12 +32,12 @@ PY
    cp userland/wallpapers/*.jpg "$D/root/share/"
    python3 tools/apfs/mkapfs.py -z --plain fw -o "$D/root.apfs" redwood="$D/root";cp "$D/root.apfs" out/root.apfs;;
  pack|reference)
-   K=$R/out; if [[ $1 == reference ]];then K=$P;fi
+   K=$R/out; version=GOLD51; if [[ $1 == reference ]];then K=$P;version=GOLD50;fi
    python3 tools/check.py "$K/kernel"
    echo "63e1a3cd53610f5c2bb2b6a4232e931f3bd5b66dd770bda6495bf42e2dccf577  $P/boot_a.base.img" | sha256sum -c -
-   python3 tools/pack_xaga.py --base "$P/boot_a.base.img" --android "$P/boot_a.base.img" --loader "$K/mtkloader.bin" --kernel "$K/kernel" --ramdisk "$K/root.apfs" --flashboot "$P/flashboot.apfs" --out "$D/GOLD50.img" --manifest "$D/build.json"
-   python3 tools/check.py "$D/GOLD50.img";python3 tools/verify-chain.py "$D/GOLD50.img"
-   if [[ $1 == reference ]];then cmp "$D/GOLD50.img" "$P/GOLD50.img";fi
-   cp "$D/GOLD50.img" "out/GOLD50-$1.img";;
+   python3 tools/pack_xaga.py --base "$P/boot_a.base.img" --android "$P/boot_a.base.img" --loader "$K/mtkloader.bin" --kernel "$K/kernel" --ramdisk "$K/root.apfs" --flashboot "$P/flashboot.apfs" --out "$D/${version}.img" --manifest "$D/build.json"
+   python3 tools/check.py "$D/${version}.img";python3 tools/verify-chain.py "$D/${version}.img"
+   if [[ $1 == reference ]];then cmp "$D/${version}.img" "$P/${version}.img";fi
+   cp "$D/${version}.img" "out/${version}-$1.img";;
  *) echo 'test | loader | root | pack | reference' >&2;exit 2;;
 esac

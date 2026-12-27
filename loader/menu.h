@@ -62,8 +62,9 @@ static int boot_choice(void){
   }
   dbg_delay_ms(10);
  }
- if(selection!=menu.sel){card48(menu.sel,0);card48(selection,1);}
- go48(selection);dbg_delay_ms(180);
+ /* Manual confirmation and timeout share the same visible handoff. */
+ dismiss51();__asm__ volatile("dsb sy" ::: "memory");
+ menu_quiet51=1;
  if(selection==1 || selection==2){
   /* Match Gold syscon-reboot-mode and the vendor WDT warm restart. */
   unsigned old=rd32(TOPRGU_BASE+0x24),v=mode48(old,selection);
@@ -72,7 +73,8 @@ static int boot_choice(void){
    if(rd32(TOPRGU_BASE+0x24)==v)wdt_reset();
    unsigned cur=rd32(TOPRGU_BASE+0x24);if(cur!=~0u)wr32(TOPRGU_BASE+0x24,(cur&~15u)|(old&15));
   }
-  go48(-1);dbg_delay_ms(1200);return 0;
+  art48((1080-fail.w)/2,1160,&fail,ICE,0xff000000u);dbg_delay_ms(1200);
+  dismiss51();__asm__ volatile("dsb sy" ::: "memory");return 0;
  }
  if(selection==3){gold_start=dbg_ticks();return 1;}
  return 0;

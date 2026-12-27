@@ -17,7 +17,7 @@ JOBS=2 bash tools/kernel.sh
 bash tools/build.sh loader
 bash tools/build.sh root
 bash tools/build.sh pack
-python3 tools/check.py out/kernel out/GOLD50-pack.img
+python3 tools/check.py out/kernel out/GOLD51-pack.img
 ```
 
 `--assemble` 只验证固定版本、补丁和覆盖树，不产出内核。`kernel.sh` 完整构建输出 `out/kernel` 与 SHA-256。内核版本串、时间、路径和工具链可使全新构建哈希不同。GOLD50 本次用已有 XNU 增量缓存编译；新目录的干净装配与头文件导出已单独验证，不等于完整干净构建已验证。`root` 只重建 SpringBoard 和 Preferences 两个库及壁纸，其他程序继承上版辅助卷模板，不是从 IPSW 一键生成系统。
@@ -35,14 +35,23 @@ python3 tools/check.py out/kernel out/GOLD50-pack.img
 
 ## GitHub Actions
 
-`.github/workflows/gold.yml` 的 `verify` 在 push、PR 和手动触发时运行纯主机测试、装配固定源码。`kernel` 只允许 main 上手动选择 kernel，运行在标签为 `self-hosted, linux, x64, gold-xnu` 的隔离 runner。配置 `gold-build` 受保护环境和审批，检查 main 内容，勿将该 runner 暴露给不受信任的 PR；推荐一次性 VM。预置 `/opt/gold/deps.tar` 与 `/opt/gold/inputs/bsd/dev/` 的私有头，系统工具同上。构建真实内核，默认只上传校验值，不公开含私有固件的内核。没有 runner 时不要勾选 kernel。
+`gold.yml` 仅进行 push、PR 和手动源码验证。要编译内核，进入 [Build XNU · Gold ARM64](https://github.com/AL1S69/Hackios-gold/actions/workflows/build-xnu.yml) → Run workflow → `main`，并行数选 1/2/4/8（默认 4）。无需注册自托管 runner、上传本地 SDK 或设置仓库密钥。Fork 后在自己的 Actions 页启用工作流即可。
 
-### 独立 XNU 工作流
+第 06 步显示编译日志，每 20 秒更新目标文件数和耗时，不是假百分比。第 07 步验证 Mach-O 及驱动标记，第 08 步上传 `gold50-xnu-arm64-运行号`，保留 7 天。解包后运行 `sha256sum -c kernel.sha256`。这是内核，不是 boot.img，不要直接刷写。[首次云端成功记录](https://github.com/AL1S69/Hackios-gold/actions/runs/52081569146)。
 
-进入 [Build XNU · Gold ARM64](https://github.com/AL1S69/Hackios-gold/actions/workflows/build-xnu.yml) → Run workflow → `main`，并行数选 1/2/4/8（默认 2）。先在 GitHub 托管机运行回归测试，再由以上 `gold-xnu` 自托管机执行 `bash tools/kernel.sh`，不是只装配源码。没有在线匹配的 runner 时会排队。成功后，完整内核保留在 runner 的 `~/gold-xnu-builds/` 对应运行子目录，具体路径见日志；定期自行清理，临时 VM 销毁前请先取回。Actions 默认保留校验值与构建信息 14 天。仅私有仓库可选 `upload_kernel`，保留 1 天；公开仓库必须取消勾选。此任务不打包 boot、不刷机。
+`tools/cloud.sh` 在 GitHub 托管 Ubuntu 24.04 + LLVM 18 上固定 XNU、AvailabilityVersions、libpthread、libdispatch、MIG 的 Git 提交，从 [macOS 13.3 SDK 发布页](https://github.com/joseluisq/macosx-sdks/releases/tag/13.3) 下载固定 SHA-256 的归档，只提取 Kernel.framework 供 DriverKit 接口使用。第三方来源并非 Apple 官方站点，使用前请确认适用许可。SDK 不提交、不打入产物。Linux 兼容头、包装脚本和 IIG 替代源码保存在 `kernel/cloud/`，不提供完整 DriverKit 用户态驱动支持。
+
+云端构建只生成内核所需的 firehose 头及库，不依赖完整 iPhoneOS SDK。工作树排除其他机型 Goodix、Novatek 编译单元和初始化调用，保留 Gold FT3683G。与本地多板型版本的编译器、驱动集合和时间不同，哈希不会相同，仍需独立上机验证。
+
+```bash
+# 先安装工作流第 01 步的工具，在 Linux 上复现
+export GOLD_WORK=$(mktemp -d) JOBS=4
+for phase in source tools libs build; do bash tools/cloud.sh "$phase" || exit 1; done
+python3 tools/check.py out/kernel
+```
 
 ## 回归规则
 
 - 保留 `G24 triangle closed gate=`、`G32 AS cfg=` 和 `G36 sd0 p2 verified`；拒绝 `GOLDSD06 session`。不要为了通过检查而硬编码 GPU 放行。
-- `tools/build.sh loader` 以原 G48 标签链接，再仅换等长标签，避免常量布局改变。使用 `loader/art.h` 构建，不要求运行 Windows 字体生成脚本。
+- GOLD51 只改 loader：确认和超时立即清黑，控制台日志继续写入 ramoops。`pack` 构建 GOLD51；`reference` 仍重现 GOLD50。使用 `loader/art.h` 构建，不要求运行 Windows 字体生成脚本。
 - 菜单离线测试只写临时模拟画面；SD 测试只用稀疏文件。所有构建脚本不调用刷机工具。

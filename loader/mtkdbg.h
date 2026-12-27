@@ -226,10 +226,11 @@ static inline void fbcon_putc(char c)
 
 /* ---- both ---- */
 
+static int menu_quiet51;
 static inline void dbg_putc(char c)
 {
 	plog_putc(c);
-	fbcon_putc(c);
+	if (!menu_quiet51) fbcon_putc(c);
 }
 
 static inline void dbg_puts(const char *s)

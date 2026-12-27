@@ -18,6 +18,6 @@ int main(void){
  assert(mode48(0xabcdeff8,1)==0xabcdeff2&&mode48(0x12341234,2)==0x12341233);
  assert(shanghai48(16,0,0)==0&&shanghai48(23,59,59)==28799&&shanghai48(24,0,0)==-1);
  assert(ntc48(750)==25 && ntc48(0)==999 && ntc48(4095)==999);
- base48(0);for(int i=0;i<4;i++){card48(i,1);card48(i,0);}card48(0,1);clock48(-1,999);clock48(0,-30);go48(-1);go48(1);for(int i=1;i<=60;i++)timer48(i);
- clock48(12*3600+34*60+56,28);assert(fwrite(pixels,1,sizeof pixels,stdout)==sizeof pixels);fprintf(stderr,"PASS four paths, no-repeat, chord, inactivity, reboot masks, UTC+8, NTC and framebuffer bounds\n");
+ base48(0);for(int i=0;i<4;i++){card48(i,1);card48(i,0);}card48(0,1);clock48(-1,999);clock48(0,-30);for(int i=1;i<=60;i++)timer48(i);
+ clock48(12*3600+34*60+56,28);assert(fwrite(pixels,1,sizeof pixels,stdout)==sizeof pixels);dismiss51();for(int y=0;y<2400;y++)for(int x=0;x<1080;x++)assert(pixels[y][x]==0xff000000u);fprintf(stderr,"PASS menu dismissal, four paths, no-repeat, chord, inactivity, reboot masks, UTC+8, NTC and framebuffer bounds\n");
 }
