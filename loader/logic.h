@@ -1,5 +1,6 @@
 /* Single edge per debounced press. Require a stable release after power-on,
  * invalid reads, or a chord. A held key never extends the deadline. */
+static int quiet53(int selection){return selection!=3;}
 struct menu48 {uint64_t last;int sel,raw,count,armed;};
 static int step48(struct menu48 *s,int key,uint64_t now,uint64_t hz){
  if(now-s->last>=60*hz)return 0;

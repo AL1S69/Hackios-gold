@@ -64,7 +64,7 @@ static int boot_choice(void){
  }
  /* Manual confirmation and timeout share the same visible handoff. */
  dismiss51();__asm__ volatile("dsb sy" ::: "memory");
- menu_quiet51=1;
+ menu_quiet51=quiet53(selection); /* iOS resumes the pre-G51 framebuffer console. */
  if(selection==1 || selection==2){
   /* Match Gold syscon-reboot-mode and the vendor WDT warm restart. */
   unsigned old=rd32(TOPRGU_BASE+0x24),v=mode48(old,selection);

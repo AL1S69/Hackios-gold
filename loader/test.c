@@ -9,6 +9,7 @@ static void fb_rect(int x,int y,int w,int h,unsigned c){for(int j=0;j<h;j++)for(
 static int press(struct menu48 *m,int key,unsigned time){int r=-1;for(int j=0;j<5;j++)r=step48(m,key,time,1000);return r;}
 int main(void){
  for(int i=0;i<4;i++){
+  assert(quiet53(i)==(i!=3));
   struct menu48 m={0};assert(press(&m,4,100)==-1);
   for(int j=0;j<i;j++){press(&m,0,110+j*30);press(&m,2,120+j*30);press(&m,2,130+j*30);assert(m.sel==j+1);}
   press(&m,0,210);assert(press(&m,4,220)==i);
@@ -19,5 +20,5 @@ int main(void){
  assert(shanghai48(16,0,0)==0&&shanghai48(23,59,59)==28799&&shanghai48(24,0,0)==-1);
  assert(ntc48(750)==25 && ntc48(0)==999 && ntc48(4095)==999);
  base48(0);for(int i=0;i<4;i++){card48(i,1);card48(i,0);}card48(0,1);clock48(-1,999);clock48(0,-30);for(int i=1;i<=60;i++)timer48(i);
- clock48(12*3600+34*60+56,28);assert(fwrite(pixels,1,sizeof pixels,stdout)==sizeof pixels);dismiss51();for(int y=0;y<2400;y++)for(int x=0;x<1080;x++)assert(pixels[y][x]==0xff000000u);fprintf(stderr,"PASS menu dismissal, four paths, no-repeat, chord, inactivity, reboot masks, UTC+8, NTC and framebuffer bounds\n");
+ clock48(12*3600+34*60+56,28);assert(fwrite(pixels,1,sizeof pixels,stdout)==sizeof pixels);dismiss51();for(int y=0;y<2400;y++)for(int x=0;x<1080;x++)assert(pixels[y][x]==0xff000000u);fprintf(stderr,"PASS iOS-only console, menu dismissal, four paths, no-repeat, chord, inactivity, reboot masks, UTC+8, NTC and framebuffer bounds\n");
 }
