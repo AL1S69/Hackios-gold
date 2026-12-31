@@ -342,7 +342,9 @@ connsys_file(const char *name, uint32_t *size)
 	uint8_t *data;
 	int left = 0;
 
-	snprintf(path, sizeof(path), "/fw/connsys/%s", name);
+	uint32_t board55=0;
+	(void)PE_parse_boot_argn("gold_board",&board55,sizeof(board55));
+	snprintf(path, sizeof(path), board55==6833?"/redwood/fw/connsys/%s":"/fw/connsys/%s", name);
 	if (vnode_lookup(path, 0, &vnode, context) != 0) {
 		return NULL;
 	}
@@ -1543,9 +1545,36 @@ connsys_firmware_thread(__unused void *parameter, __unused wait_result_t result)
 	thread_terminate(current_thread());
 }
 
+#include "gold_soc22.h"
+static void gold55_files(__unused void *arg,__unused wait_result_t result){
+    static const char *const files[]={"soc2_2_ram_mcu_1_1_hdr.bin","soc2_2_ram_wifi_1_1_hdr.bin","WIFI_RAM_CODE_soc2_2_1_1.bin"};
+    unsigned ready=0;
+    for(unsigned i=0;i<3;i++){
+        uint32_t size=0;uint8_t *data=NULL;
+        for(unsigned retry=0;retry<90 && !data;retry++){
+            if(rootvnode!=NULLVP)data=connsys_file(files[i],&size);
+            if(!data)delay_for_interval(1,NSEC_PER_SEC);
+        }
+        int ok=gold55_layout(data,size,i);
+        if(data)kfree_data(data,size);
+        redwood_host_keep_add("G55 soc2_2 part=%u bytes=%u layout=%d",i,size,ok);
+        if(!ok)break;
+        ready++;
+    }
+    redwood_host_keep_add("G55 WiFi files=%u/3; MCU not released",ready);
+    thread_terminate(current_thread());
+}
 void
 redwood_connsys_init(void)
 {
+    uint32_t board55=0;
+    if(PE_parse_boot_argn("gold_board",&board55,sizeof(board55))&&board55==6833){
+        /* Do not fall through to the incompatible MT6768 register and EMI map. */
+        thread_t worker;
+        if(kernel_thread_start(gold55_files,NULL,&worker)==KERN_SUCCESS)thread_deallocate(worker);
+        else redwood_host_keep_add("G55 WiFi worker unavailable");
+        return;
+    }
 	uint32_t step = 0, ctrl, status, status2;
 	vm_offset_t spm, misc, mcu;
 	bool on;

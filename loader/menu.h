@@ -76,6 +76,12 @@ static int boot_choice(void){
   art48((1080-fail.w)/2,1160,&fail,ICE,0xff000000u);dbg_delay_ms(1200);
   dismiss51();__asm__ volatile("dsb sy" ::: "memory");return 0;
  }
- if(selection==3){gold_start=dbg_ticks();return 1;}
+ if(selection==3){
+  /* Keep power held for one second to skip all experimental radio writes. */
+  uint64_t since=dbg_ticks();
+  while(buttons48()==4 && dbg_ticks()-since<hz)dbg_delay_ms(10);
+  skip_wifi56=(dbg_ticks()-since>=hz);
+  gold_start=dbg_ticks();return 1;
+ }
  return 0;
 }

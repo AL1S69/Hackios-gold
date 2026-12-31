@@ -1,4 +1,22 @@
-# Gold Wi-Fi · GOLD54
+# Gold Wi-Fi · GOLD56
+
+## 验收与应急入口
+
+选 iOS，短按电源键后松开执行联合测试。若仍回 Android，下次在菜单中选中 iOS 后按住电源键约 1.5 秒再松开，跳过无线硬件测试；此分支只保留内核只读文件验证。无需重分区。不要在 Android 开机时一直按键。
+
+1. `G56 CONN phase=0x5 ctl=0xd`：双 ACK、域复位已通过，查看同一行 rst、req、rdy。`ctl=0xc` 不是成功。`phase=0xe` 表示因域复位未就绪重新隔离。
+2. `G56 CONN clock=... ip=0x100a0000` 与 `G56 WiFi restored selector=0xf00 stage=0x4`：版本复读及还原通过。stage=3 仅域，2 仅双电源。若状态不可确认，仍走保护重启。
+3. `Jumping to XNU` 后再看 pmsg 中 `G55 WiFi files=3/3`。沿用 G55 内核标识，表示已读到 3 份匹配文件，不代表已经下载或联网。
+4. 连接的最终验收应为：固件响应、扫描得到真实 AP、关联、取得 IP、收发数据、断开和重连。本版未达到，正常启动后 CONN 会关闭。
+
+## 跨仓库核对
+
+- [Xaga 上电](https://github.com/lizi600jin/hakios-xaga/blob/96a3f2c43668a78624ea17c2f12ae68bda6f53f7/tree/mtk/mt6895/drivers/net/hakios.mt6895_connsys.c#L805-L825)：CLK_DIS 清除、等 1 µs、ISO 清除、RST_B 置位，等 500 µs 后检查。MT6833 不能沿用 MT6895 的 ACK 位置，本机用 SPM+0x16c/170 的 bit1。Android 在线实测 +0x178 为 1，不能再强求 bit1。
+- GOLD54 实机读到 VCN33_1 复位选择器 0xf00；Android 实测 0xd00/3.3 V。GOLD55 两路供电成功、ACK `f83a1bc3/f83a1bc3`，但 ctl 停在 0xc 后退回 Android，未到 XNU。日志无法区分中间 RDY 抖动与 RST_B 未锁存。GOLD56 对这两种场景分别做模拟，保留 MCU 独立复位；若卡在 0xc 则先恢复隔离，再确认总线保护和撤电。
+- [Xaga 无线启动](https://github.com/lizi600jin/hakios-xaga/blob/96a3f2c43668a78624ea17c2f12ae68bda6f53f7/tree/mtk/mt6895/drivers/net/hakios.mt6895_connsys.c#L5980-L6017) 在 CONN、A-die 就绪后才启动 WFSYS、下载 RAM，最后注册 STA。不能将 MT6637 WFDMA 描述符当成 Gold 的 PDMA。小米 gen4-mt79xx 的 connac2x2.c 有类似 TX ring 3/15，但文件声明的是 soc2_0，不能仅凭队列号判为 soc2_2。
+- Gold 的 WMT 头长 48 字节；主固件尾部 36 字节、5×40 字节区域表，3 段下载、2 段 EMI，另有 144 字节非下载数据。本机 Android 重映射 0xbf00 对应 0xbf000000；LK 的值却是 0x8000，直接使用会碰到本项目 0x80000000 启动标记。Android 动态分配记录不等于 LK 已交接所有权。旧 MT6768 路径使用 0x51000000/0x51400000 和 soc1_0，已对 Gold 禁止回落。没有写未知物理内存、释放 MCU 或伪造网卡。
+
+## GOLD54 历史记录
 
 GOLD52、53 两次实机均记录 `VCN18 ACK restored`。GOLD54 将供电和 CONN 电源域合并在一次 iOS 启动中测试，**不是完整无线启动**。如果 VCN33_1 选择器不是原厂 3.3V 档（bits 11:8 = 13）、存在共享请求或状态异常，停止而不改电压。电源域测试保持 MCU 复位和总线保护，不访问门控窗口；依次请求两路电源、检查双 ACK、撤时钟门控与隔离、解除域复位，检查 TOP，然后关域并还原请求。无法确认恢复时重启。未启动无线固件，不应预期设置可联网。
 

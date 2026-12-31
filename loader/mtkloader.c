@@ -261,6 +261,7 @@ static struct xnu_syms xsyms; /* of the kernel that was started; kept for when i
 static const uint8_t *xkernel;  /* its Mach-O file, for symbols */
 /* XNU's x29, x30, TCR_EL1 and TTBR1_EL1 when it came back (start.S) */
 uint64_t xnu_fp[4];
+static int skip_wifi56;
 static uint64_t gold_start __attribute__((aligned(64)));
 static volatile uint64_t gold_entered __attribute__((aligned(64)));
 static void plog_flush(void);
@@ -2324,7 +2325,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 		memset((void *)rd_pa, 0, rd_size);
 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
 	}
-	out("GOLD54-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+	out("GOLD56-SDROOT p2 read-only: return by 840s, watcher 870s\n");
 	marker_set(MARK_DONE);
 	plog_flush();
 	watcher_start();
@@ -2340,12 +2341,13 @@ static void __attribute__((noreturn)) run_xnu(void)
 		plog_flush(); reset_board();
 	}
 	
-	if(sampled && gold_elapsed()<60){
+	if(skip_wifi56){out("G56 WiFi bypass; boot XNU without radio MMIO\n");plog_flush();}
+    else if(sampled && gold_elapsed()<60){
         int wifi54=wifi54_cycle();
-        out(wifi54==3?"G54 WiFi CONN powered and restored; MCU held during test\n":
-            wifi54==2?"G54 WiFi rails OK; CONN unconfirmed\n":
-            wifi54==1?"G54 WiFi VCN33 unconfirmed\n":
-            wifi54<0?"G54 WiFi uncertain state; resetting\n":"G54 WiFi prerequisites or VCN18 failed\n");
+        out(wifi54==4?"G56 WiFi MT6833 IP verified; restored\n":wifi54==3?"G56 WiFi CONN powered and restored; MCU held during test\n":
+            wifi54==2?"G56 WiFi rails OK; CONN unconfirmed\n":
+            wifi54==1?"G56 WiFi VCN33 unconfirmed\n":
+            wifi54<0?"G56 WiFi uncertain state; resetting\n":"G56 WiFi prerequisites or VCN18 failed\n");
         plog_flush();if(wifi54<0)reset_board();
     }
     int gold23_gpu=0;
@@ -2497,7 +2499,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 	if (left >= 100) *digits++ = '0' + left / 100;
 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
 	*digits++ = '0' + left % 10; *digits = 0;
-	out("GOLD54 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+	out("GOLD56 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
 	plog_flush();
 	out("Jumping to XNU...\n");
