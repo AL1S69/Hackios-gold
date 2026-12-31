@@ -20,3 +20,9 @@ jobs:
           python3 -m py_compile tools/check.py tools/pack_xaga.py sd/make_deploy.py
       - name: Assemble pinned Apple XNU and Gold overlay
         run: bash tools/kernel.sh --assemble
+  kernel:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/build-xnu.yml
+    with:
+      jobs: '4'

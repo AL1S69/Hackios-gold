@@ -1,6 +1,11 @@
 name: Build XNU · Gold ARM64
 run-name: XNU 8796.121.2 · GitHub Cloud · ${{ inputs.jobs }} jobs
 on:
+  workflow_call:
+    inputs:
+      jobs:
+        type: string
+        default: '4'
   workflow_dispatch:
     inputs:
       jobs:
@@ -48,13 +53,18 @@ jobs:
           sha256sum kernel | tee kernel.sha256
           printf 'commit=%s\nconfig=DEVELOPMENT_ARM64_BCM2837\nbytes=%s\n' "$GITHUB_SHA" "$(stat -c %s kernel)" > build.txt
           cat build.txt kernel.sha256 >> "$GITHUB_STEP_SUMMARY"
-      - name: 08 · Upload Gold-only kernel
+      - name: 08 · Upload XNU kernel, checksum and build information
+        id: upload
         uses: actions/upload-artifact@v4
         with:
-          name: gold50-xnu-arm64-${{ github.run_number }}
+          name: gold50-xnu-arm64-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             out/kernel
             out/kernel.sha256
             out/build.txt
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
+      - name: Download link
+        env:
+          URL: ${{ steps.upload.outputs.artifact-url }}
+        run: echo "### [Download Gold XNU kernel + SHA-256]($URL)" >> "$GITHUB_STEP_SUMMARY"

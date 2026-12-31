@@ -2161,6 +2161,7 @@ static int gold36_check_sd(void)
 
 #include "gold16_probe.h"
 #include "gold17_power.h"
+#include "wifi52.h"
 #include "mfg0.h"
 #include "gpu19.h"
 
@@ -2322,7 +2323,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 		memset((void *)rd_pa, 0, rd_size);
 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
 	}
-	out("GOLD51-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+	out("GOLD52-SDROOT p2 read-only: return by 840s, watcher 870s\n");
 	marker_set(MARK_DONE);
 	plog_flush();
 	watcher_start();
@@ -2338,7 +2339,12 @@ static void __attribute__((noreturn)) run_xnu(void)
 		plog_flush(); reset_board();
 	}
 	
-	int gold23_gpu=0;
+	if(sampled && gold_elapsed()<60){
+        int wifi52=wifi52_cycle();
+        out(wifi52==1?"G52 WiFi VCN18 ACK restored; MCU held\n":wifi52==2?"G52 WiFi no ACK restored\n":wifi52<0?"G52 WiFi unsafe restore; reset\n":"G52 WiFi skipped prerequisites\n");
+        plog_flush();if(wifi52<0)reset_board();
+    }
+    int gold23_gpu=0;
     out("G36 sd0 APFS system; archive off\n");
     if (sampled && g17_probe("after SD") && gold_elapsed()<800) {
         int result=g19_probe();
@@ -2487,7 +2493,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 	if (left >= 100) *digits++ = '0' + left / 100;
 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
 	*digits++ = '0' + left % 10; *digits = 0;
-	out("GOLD51 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+	out("GOLD52 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
 	plog_flush();
 	out("Jumping to XNU...\n");
