@@ -12,6 +12,7 @@ case ${1:-test} in
    (cd "$D";python3 "$R/tests/test42.py" .)
    gcc -O2 -Wall -Werror tests/battery.c -o "$D/battery"; "$D/battery"
    gcc -O2 -Wall -Werror tests/wifi52.c -o "$D/wifi52"; "$D/wifi52"
+   gcc -O2 -Wall -Werror -fsanitize=undefined -fno-sanitize-recover=all tests/wifi54.c -o "$D/wifi54"; "$D/wifi54"
    bash -n tools/kernel.sh;bash -n sd/gold-sd-check.sh
    ;;
  loader)
@@ -20,7 +21,7 @@ case ${1:-test} in
    python3 - "$D/loader/mtkloader.bin" <<'PY'
 from pathlib import Path
 import sys
-b=Path(sys.argv[1]).read_bytes();assert b'GOLD52-SDROOT' in b
+b=Path(sys.argv[1]).read_bytes();assert b'GOLD54-SDROOT' in b
 Path('out/mtkloader.bin').write_bytes(b)
 PY
    ;;
@@ -34,7 +35,7 @@ PY
    cp userland/wallpapers/*.jpg "$D/root/share/"
    python3 tools/apfs/mkapfs.py -z --plain fw -o "$D/root.apfs" redwood="$D/root";cp "$D/root.apfs" out/root.apfs;;
  pack|reference)
-   K=$R/out; version=GOLD52; if [[ $1 == reference ]];then K=$P;version=GOLD50;fi
+   K=$R/out; version=GOLD54; if [[ $1 == reference ]];then K=$P;version=GOLD50;fi
    python3 tools/check.py "$K/kernel"
    echo "63e1a3cd53610f5c2bb2b6a4232e931f3bd5b66dd770bda6495bf42e2dccf577  $P/boot_a.base.img" | sha256sum -c -
    python3 tools/pack_xaga.py --base "$P/boot_a.base.img" --android "$P/boot_a.base.img" --loader "$K/mtkloader.bin" --kernel "$K/kernel" --ramdisk "$K/root.apfs" --flashboot "$P/flashboot.apfs" --out "$D/${version}.img" --manifest "$D/build.json"
