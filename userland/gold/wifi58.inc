@@ -1,6 +1,7 @@
 /* In Preferences only. Never synthesize a switch state or replace Apple's network list. */
 #import <UIKit/UIKit.h>
 #include "gold_scan58.h"
+#include "wifi59.inc"
 static NSString *readWifi58(void){
     struct gold58_report v={0};size_t n=sizeof(v);
     if(sysctlbyname("kern.redwood.gold_wifi_scan",&v,&n,NULL,0)||n!=sizeof(v)||!valid58(&v)){
@@ -16,12 +17,19 @@ static NSString *readWifi58(void){
             if(v.strongest[i]>-127)[s appendFormat:@" · %d dBm",v.strongest[i]];
         }
     }else if(v.stage>=5){[s appendFormat:@"TX %x/%x · RX %x/%x\n事件 %x · 长度 %u",v.txcpu,v.txdma,v.rx0,v.rx1,v.event,v.rxlen];}
-    [s appendString:@"\n\n启动扫描结束后无线已关闭。此报告不代表实时连接。"];
+    int state=if_nametoindex("en0")?ctl59(0,13,NULL,0):-ENXIO;
+    note49("G59 Settings station=%d",state);
+    [s appendFormat:@"\n\n%@",state<0?@"系统尚未接管无线。":state==4?address60():state==2?@"正在关联…":state==1?@"正在扫描…":@"系统无线接口已响应。可手动扫描附近热点。"];
+    note49("G60 Settings state=%d ip=%d",state,ip60()!=nil);
     return s;
 }
 static void showWifi58(UIViewController *vc,SEL cmd,id sender){
     if(vc.presentedViewController)return;
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Gold · Wi-Fi" message:readWifi58() preferredStyle:UIAlertControllerStyleAlert];
+    int state=if_nametoindex("en0")?ctl59(0,13,NULL,0):-ENXIO;
+    if(state==0)[alert addAction:[UIAlertAction actionWithTitle:@"扫描并连接" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){scan59(vc);}]];
+    if(state==4&&ip60())[alert addAction:[UIAlertAction actionWithTitle:@"测试联网（Apple HTTPS）" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{check60(vc);});}]];
+    if(state==4)[alert addAction:[UIAlertAction actionWithTitle:@"断开连接" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){note49("G59 Settings leave rc=%d",ctl59(1,22,NULL,0));}]];
     [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
     [vc presentViewController:alert animated:YES completion:nil];
 }
@@ -30,7 +38,7 @@ static void appear58(UIViewController *vc,SEL cmd,BOOL animated){
     appeared58(vc,cmd,animated);
     UINavigationItem *nav=vc.navigationItem;
     for(UIBarButtonItem *item in nav.rightBarButtonItems)if(item.action==@selector(goldReport58:))return;
-    UIBarButtonItem *item=[[UIBarButtonItem alloc] initWithTitle:@"扫描报告" style:UIBarButtonItemStylePlain target:vc action:@selector(goldReport58:)];
+    UIBarButtonItem *item=[[UIBarButtonItem alloc] initWithTitle:@"网络状态" style:UIBarButtonItemStylePlain target:vc action:@selector(goldReport58:)];
     nav.rightBarButtonItems=[(nav.rightBarButtonItems ?: @[]) arrayByAddingObject:item];[item release];
     note49("G58 Settings WiFi panel visible");(void)readWifi58();
 }

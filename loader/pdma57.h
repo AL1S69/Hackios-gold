@@ -66,7 +66,7 @@ static int event57(int init,unsigned eid,unsigned ms,uint8_t *body,unsigned cap)
    int n=receive57(r,buf);if(n<0){report58.reason=4;return -1;}if(n<16)continue;
    if(init){report58.rxlen=n;report58.event=n>=26?(unsigned)buf[20]|((unsigned)buf[21]<<8)|((unsigned)buf[24]<<16)|((unsigned)buf[25]<<24):0;}
    unsigned type=buf[2]+256u*buf[3];
-   if(!init&&(type&0xe00f)!=0xe000){if(eid==13)beacon57(buf,n);continue;}
+   if(!init&&(type&0xe00f)!=0xe000){if(eid==13)beacon_layout59(buf,n,report58.layout);continue;}
    if(r!=4 && !init)continue;
    int offset=event_offset58(buf,(unsigned)n,eid,seq57,hdr,echo58,report58.layout);
    if(offset<0)continue;
@@ -132,8 +132,10 @@ static int passive57(const uint8_t *data,unsigned bytes){
  stage=5;if(!send57(0,2,1,basic,12)||!send57(0,0x11,1,act,12))goto stop;
  for(unsigned r=3;r<5;r++)for(unsigned i=0;i<32;i++){int got=receive57(r,junk);if(got<0)goto stop;if(!got)break;}
  report58.stage=9;count57=0;request57(scan,1);stage=6;out("G57 SCAN_REQ_V2 passive 2.4GHz\n");plog_flush();
- if(!send57(0,3,1,scan,sizeof scan)||event57(0,13,8500,done,sizeof done)<5)goto stop;
- for(unsigned i=0;i<32;i++){int n=receive57(3,junk);if(n<=0)break;beacon57(junk,n);}
+ if(!send57(0,3,1,scan,sizeof scan))goto stop;
+ int done_len=event57(0,13,8500,done,sizeof done);if(done_len<5)goto stop;
+ g16_field("G59 firmware beacons=",done_len>=12?le57(done+8):~0u);out("\n");
+ for(unsigned i=0;i<32;i++){int n=receive57(3,junk);if(n<=0)break;beacon_layout59(junk,n,report58.layout);}
  out("G57 SCAN_DONE channels=");out_dec(done[4]);out(" unique_bss=");out_dec(count57);out("\n");
  for(unsigned i=0;i<count57&&i<12;i++){out("G57 BSS channel=");out_dec(hits57[i].ch);if(hits57[i].dbm!=-127){out(" signal=-");out_dec(-hits57[i].dbm);out("dBm");}out("\n");}
  report58.stage=10;report58.channels=done[4];report58.total=count57;
@@ -142,12 +144,12 @@ static int passive57(const uint8_t *data,unsigned bytes){
    unsigned k=hits57[i].ch-1;report58.counts[k]++;
    if(hits57[i].dbm>report58.strongest[k])report58.strongest[k]=hits57[i].dbm;
  }
- success=1;act[1]=0;(void)send57(0,0x11,1,act,12);
+ act[1]=0;success=send57(0,0x11,1,act,12);
 stop:
  if(!success){out("G57 PDMA stopped stage=");out_dec(stage);out("\n");}plog_flush();
  if(!success&&!report58.reason)report58.reason=8;
  trace58(stage>=4?1:2);
  if(!stop57())return -1;
- wr32(W57(0x41f4),0);wr32(W57(0x7008),irq);sync54();
+ wr32(W57(0x41f4),0);wr32(W57(0x7008),success?0:irq);sync54();
  memset(hits57,0,sizeof hits57);memset(junk,0,sizeof junk);return success;
 }

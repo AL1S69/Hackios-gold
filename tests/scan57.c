@@ -18,5 +18,8 @@ int main(int argc,char **argv){
  assert(count57==0);beacon57(p,sizeof p);beacon57(p,sizeof p);assert(count57==1&&hits57[0].ch==6);
  p[33]=2;p[55]=2;beacon57(p,sizeof p);assert(count57==1);p[55]=1;
  for(int i=0;i<100;i++){p[33]=i;beacon57(p,sizeof p);}assert(count57==64);
- puts("PASS free RAM boundaries, reserved overlap, passive channels, truncated/duplicate beacons and stale scan events");
+ count57=0;memmove(p+20,p+16,41);memset(p+16,0,4);p[0]=61;
+ beacon_layout59(p,61,16);beacon_layout59(p,60,20);assert(count57==0);
+ beacon_layout59(p,61,20);assert(count57==1&&hits57[0].ch==6);
+ puts("PASS free RAM boundaries, reserved overlap, RXD16/20, passive channels, truncated/duplicate beacons and stale scan events");
 }

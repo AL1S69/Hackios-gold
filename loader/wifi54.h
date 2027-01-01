@@ -99,6 +99,9 @@ static int domain54(void){
     state56(phase);ok=1;
     phase=6;
     int ip=identify55();if(ip<0){state56(phase);return -1;}ok+=ip;
+#ifndef MOCK54
+    if(ip==2&&live59==59)return 3;
+#endif
 down:
     state56(phase);
     /* If RST_B never latched at 0xc, the domain is still in reset.
@@ -148,6 +151,9 @@ static int wifi54_cycle(void){
         if(rail54(0x1be2,1)){
             stage=2;out("G56 WiFi VCN18+VCN33_1 ACK 3.3V selector\n");plog_flush();
             int result=pins55();if(result<0)return -1;stage+=result;
+#ifndef MOCK54
+            if(result==3&&live59==59)return 5;
+#endif
         }
         if(!wifi52_off()||!drop54(0x1be2))return -1;
         dbg_delay_us(300);

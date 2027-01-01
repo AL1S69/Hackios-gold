@@ -58,6 +58,10 @@ static int radio57(void){
  if(!poll54(G16_INF+0x90,0x80000000u,0))goto reset_mcu;
  report58.stage=4;
  if(init57())result=passive57(fw57[2],blobs57[2].size);
+ if(result==1 && report58.layout==20 && valid58(&report58) && ack54(2) &&
+    rd32(C54_PWR)==13 && rd32(G16_INF+0x380)==target && !(rd32(W57(0x4208))&15)){
+    live59=59;return 2;
+ }
 reset_mcu:
  wr32(C54_RST,0x88000000u|reset);sync54();dbg_delay_us(500);
  if(!poll54(C54_RST,0xffffff,reset)||result<0)return -1;

@@ -49,6 +49,9 @@ extern void delay(int usec);
 #define VM_WIMG_IO              0x7
 #define VM_WIMG_WCOMB           0x6
 
+static bool gold59;
+static bool passive59;
+#define DMA_BASE59 (gold59?0xb2000000u:REDWOOD_WIFI_DMA_PHYS)
 #define WF_CSR_PHYS             0x18000000u
 #define WF_CSR_SIZE             0x100000u
 
@@ -229,7 +232,7 @@ wf_rings_init(void)
 			d[3] = 0;
 		}
 		wf_tx_cidx[r] = 0;
-		wf_wr(at + 0x0, REDWOOD_WIFI_DMA_PHYS + WF_DESC + r * 0x200u);
+		wf_wr(at + 0x0, DMA_BASE59 + WF_DESC + r * 0x200u);
 		wf_wr(at + 0x8, 0);
 		wf_wr(at + 0x4, WF_SLOTS);
 		wf_wr(WPDMA_TX_RING_EXT + wf_tx_sw[r] * 4u, 0);
@@ -240,13 +243,13 @@ wf_rings_init(void)
 		for (unsigned s = 0; s < WF_SLOTS; s++) {
 			volatile uint32_t *d = wf_desc(false, r, s);
 
-			d[0] = REDWOOD_WIFI_DMA_PHYS + wf_buf_offset(false, r, s);
+			d[0] = DMA_BASE59 + wf_buf_offset(false, r, s);
 			d[1] = WF_RX_BUF_SIZE << 16;    /* SDLen0, not done */
 			d[2] = 0;
 			d[3] = 0;
 		}
 		wf_rx_cidx[r] = WF_SLOTS - 1;
-		wf_wr(at + 0x0, REDWOOD_WIFI_DMA_PHYS + WF_DESC + (WF_TX_COUNT + r) * 0x200u);
+		wf_wr(at + 0x0, DMA_BASE59 + WF_DESC + (WF_TX_COUNT + r) * 0x200u);
 		wf_wr(at + 0x8, WF_SLOTS - 1);
 		wf_wr(at + 0x4, WF_SLOTS);
 		wf_wr(WPDMA_RX_RING_EXT + r * 4u, 0);
@@ -270,11 +273,11 @@ wf_tx(unsigned ring, const void *frame, uint32_t length)
 	uint32_t slot = wf_tx_cidx[ring], next = (slot + 1) % WF_SLOTS;
 	volatile uint32_t *d = wf_desc(true, ring, slot);
 
-	if (length > WF_SLOT_SIZE) {
+	if (length > WF_SLOT_SIZE || (gold59 && !(d[1] & (1u<<31)))) {
 		return false;
 	}
 	memcpy((void *)(wf_dma + wf_buf_offset(true, ring, slot)), frame, length);
-	d[0] = REDWOOD_WIFI_DMA_PHYS + wf_buf_offset(true, ring, slot);
+	d[0] = DMA_BASE59 + wf_buf_offset(true, ring, slot);
 	d[2] = 0;
 	d[3] = 0;
 	d[1] = (length << 16) | (1u << 30);     /* SDLen0, LastSec0; DMADONE clear: the DMA's */
@@ -282,7 +285,7 @@ wf_tx(unsigned ring, const void *frame, uint32_t length)
 	wf_tx_cidx[ring] = next;
 	wf_wr(hw + 0x8, next);
 	for (unsigned i = 0; i < 2000; i++) {
-		if (wf_rd(hw + 0xc) == next) {
+		if ((wf_rd(hw + 0xc)&0xfffu) == next) {
 			return true;
 		}
 		delay(50);
@@ -314,7 +317,7 @@ wf_rx(unsigned ring, uint8_t *frame, uint32_t room, unsigned wait_ms)
 		length = WF_SLOT_SIZE;
 	}
 	memcpy(frame, (const void *)(wf_dma + wf_buf_offset(false, ring, slot)), length);
-	d[0] = REDWOOD_WIFI_DMA_PHYS + wf_buf_offset(false, ring, slot);
+	d[0] = DMA_BASE59 + wf_buf_offset(false, ring, slot);
 	d[1] = WF_RX_BUF_SIZE << 16;
 	__asm__ volatile ("dsb sy" ::: "memory");
 	wf_rx_cidx[ring] = slot;
@@ -449,7 +452,7 @@ wf_step12(void)
 	hv = wf_access_reg(TOP_HVR, &hvr);
 	fv = hv && wf_access_reg(TOP_FVR, &fvr);
 	redwood_host_keep_add("connsys: step 12 [%u ms]: rings at %#x, GLO_CFG %#x; the ROM: TOP_HVR %s %#x, TOP_FVR %s %#x "
-	    "(Android: 0x8a00, 0x8a00) | TX3 cidx/didx %u/%u RX1 %u/%u, INT_STA %#x", wf_ms(), REDWOOD_WIFI_DMA_PHYS + WF_DESC,
+	    "(Android: 0x8a00, 0x8a00) | TX3 cidx/didx %u/%u RX1 %u/%u, INT_STA %#x", wf_ms(), DMA_BASE59 + WF_DESC,
 	    wf_rd(WPDMA_GLO_CFG), hv ? "=" : "NOT ANSWERED", hvr, fv ? "=" : "NOT ANSWERED", fvr, wf_rd(WPDMA_TX_RING + 0x38),
 	    wf_rd(WPDMA_TX_RING + 0x3c), wf_rd(WPDMA_RX_RING + 0x18), wf_rd(WPDMA_RX_RING + 0x1c), wf_rd(WPDMA_INT_STA));
 	return hv && fv;
@@ -671,6 +674,17 @@ wf_rx_beacon(const uint8_t *frame, uint32_t length, int rssi, unsigned channel)
 	struct redwood_sta_bss *bss = NULL;
 	const uint8_t *ie, *end;
 
+    if(gold59 && length>=36){
+        if((frame[16]&1)||!memcmp(frame+16,"\0\0\0\0\0\0",6))return;
+        bool named=false;
+        for(unsigned i=36;i<length;){
+            if(length-i<2||frame[i+1]>length-i-2)return;
+            if(frame[i]==0){if(named||frame[i+1]>32)return;named=true;}
+            if(frame[i]==3&&frame[i+1]==1)channel=frame[i+2];
+            i+=2+frame[i+1];
+        }
+        if(!named||channel<1||channel>13)return;
+    }
 	if (length < 36 || wf_heard == NULL) {
 		return;
 	}
@@ -720,13 +734,13 @@ wf_rx_frame(const uint8_t *f, uint32_t got)
 {
 	const uint16_t count = got >= 16 ? (uint16_t)(f[0] | f[1] << 8) : 0, type = got >= 16 ? (uint16_t)(f[2] | f[3] << 8) : 0;
 	const unsigned groups = (type >> 9) & 0xf;
-	uint32_t at = 16, rx_vector = 0, length;
+	uint32_t at = gold59 ? 20 : 16, rx_vector = 0, length;
 	const uint8_t *frame;
 	int rssi = -100;
 
 	wf_frames++;
 	/* (all of it inside what was received: the descriptor's count is the firmware's word, not a bound) */
-	if (got < 16 || count > got || (((type >> 13) & 7) != RX_PKT_TYPE_RX_DATA && (type & 0xe00f) != 0xe001)) {
+	if (got < at || count > got || (((type >> 13) & 7) != RX_PKT_TYPE_RX_DATA && (type & 0xe00f) != 0xe001)) {
 		return;
 	}
 	at += (groups & 8) ? 16 : 0;
@@ -812,18 +826,20 @@ wf_pump(uint8_t eid, uint8_t seq, uint8_t *body, uint32_t room)
 {
 	int got, found = -1;
 
-	while ((got = wf_rx(WF_RX_DATA, wf_frame_buf, sizeof(wf_frame_buf), 0)) >= 0) {
+	for (unsigned budget=64; budget && (got = wf_rx(WF_RX_DATA, wf_frame_buf, sizeof(wf_frame_buf), 0)) >= 0; budget--) {
 		wf_rx_frame(wf_frame_buf, (uint32_t)got);
 	}
-	while (found < 0 && (got = wf_rx(WF_RX_EVENT, wf_frame_buf, sizeof(wf_frame_buf), 0)) >= 0) {
-		const uint8_t *e = wf_frame_buf + INIT_RXD_SIZE;
-		const uint32_t length = (uint32_t)got > INIT_RXD_SIZE + WIFI_EVENT_SIZE ? (uint32_t)got - INIT_RXD_SIZE -
+	for (unsigned budget=64; budget && found < 0 && (got = wf_rx(WF_RX_EVENT, wf_frame_buf, sizeof(wf_frame_buf), 0)) >= 0; budget--) {
+		unsigned prefix=gold59?20:INIT_RXD_SIZE;
+        if((unsigned)got<prefix)continue;
+        const uint8_t *e = wf_frame_buf + prefix;
+		const uint32_t length = (uint32_t)got > prefix + WIFI_EVENT_SIZE ? (uint32_t)got - prefix -
 		    WIFI_EVENT_SIZE : 0;
 		const uint16_t type = (uint16_t)(wf_frame_buf[2] | wf_frame_buf[3] << 8);
 
 		/* (frames come here too: the scan's beacons and probe responses -- run 442, eight of them as "events") */
 		if (got >= 16 && (type & 0xe00f) != 0xe000) {
-			if (wf_other_events++ < 2) {
+			if (!gold59 && got>=24 && wf_other_events++ < 2) {
 				const uint8_t *b = wf_frame_buf;
 
 				redwood_host_keep_add("connsys: a frame on RX 1, type %#x, %d bytes: %02x%02x%02x%02x %02x%02x%02x%02x "
@@ -832,10 +848,10 @@ wf_pump(uint8_t eid, uint8_t seq, uint8_t *body, uint32_t room)
 				    b[22], b[23]);
 			}
 			wf_rx_frame(wf_frame_buf, (uint32_t)got);
-		} else if (got >= INIT_RXD_SIZE + WIFI_EVENT_SIZE && e[4] == eid && (seq == 0 || e[5] == seq)) {
+		} else if (got >= prefix + WIFI_EVENT_SIZE && e[4] == eid && (seq == 0 || e[5] == seq)) {
 			found = (int)(length < room ? length : room);
 			memcpy(body, e + WIFI_EVENT_SIZE, (uint32_t)found);
-		} else if (got >= INIT_RXD_SIZE + WIFI_EVENT_SIZE) {
+		} else if (got >= prefix + WIFI_EVENT_SIZE) {
 			/* kept for whoever waits for it next (the interface's poll may be the one that finds it) */
 			struct wf_mail *m = &wf_mail[wf_mail_next++ % WF_MAIL];
 
@@ -986,9 +1002,21 @@ wf_scan(void)
 	scan[3] = 1;                            /* SCAN_REQ_SSID_WILDCARD */
 	scan[6] = 0x02;                         /* ENUM_SCN_DBDC_SCAN_DIS */
 	scan[7] = 1;                            /* version 1 */
-	scan[158] = 0;                          /* every channel */
+	scan[158] = 0;
+    if(gold59){
+        scan[2]=passive59?0:1;scan[5]=passive59?0:2;scan[154]=passive59?120:65;
+        scan[156]=0x88;scan[157]=0x13;scan[158]=4;scan[159]=passive59?13:11;
+        for(unsigned i=0;i<scan[159];i++){scan[160+2*i]=1;scan[161+2*i]=i+1;}
+        scan[828]=30;memset(scan+1110,255,6);
+    }                          /* every channel */
 	(void)wf_cmd(CMD_ID_SCAN_REQ_V2, true, scan, sizeof(scan));
 	got = wf_tx_ok ? wf_wait(EVENT_ID_SCAN_DONE, 0, done, sizeof(done), 10000) : -1;
+    if(gold59){
+        uint32_t beacons=0;if(got>=12)memcpy(&beacons,done+8,4);
+        if(got<5||done[0]!=scan_seq||!done[4]||done[4]>scan[159])got=-1;
+        redwood_host_keep_add("G59 scan passive=%d valid=%d fw_beacons=%u bss=%u frames=%u rx=%u/%u",passive59,got>=5,beacons,wf_heard_count,wf_frames,wf_rd(0x440c),wf_rd(0x441c));
+        if(got<0)wf_heard_count=0;
+    }
 	if (!wf_net.joined) {
 		(void)wf_bss_active(false);
 	}
@@ -1118,14 +1146,14 @@ wf_tx_msdu(const uint8_t *frame, uint32_t length, bool management, bool to_mcu, 
 {
 	const uint32_t hw = WPDMA_TX_RING + wf_tx_hw[WF_TX_DATA] * 0x10u;
 	const uint32_t slot = wf_tx_cidx[WF_TX_DATA], next = (slot + 1) % WF_SLOTS;
-	const uint32_t buffer = wf_buf_offset(true, WF_TX_DATA, slot), pa = REDWOOD_WIFI_DMA_PHYS + buffer;
+	const uint32_t buffer = wf_buf_offset(true, WF_TX_DATA, slot), pa = DMA_BASE59 + buffer;
 	volatile uint32_t *d = wf_desc(true, WF_TX_DATA, slot);
 	uint8_t *b = (uint8_t *)(wf_dma + buffer);
 	uint8_t head[64];
 	uint16_t limit, msdu_id = (uint16_t)((WF_TOKEN_BASE + slot) | 0x8000u), len = (uint16_t)(length | 0x8000u);
 	const uint32_t count = 32 + length, payload = pa + 64;
 
-	if (length == 0 || 64 + length > WF_SLOT_SIZE) {
+	if ((gold59 && !(d[1] & (1u<<31))) || length == 0 || 64 + length > WF_SLOT_SIZE) {
 		return false;
 	}
 	bzero(head, sizeof(head));
@@ -1145,7 +1173,7 @@ wf_tx_msdu(const uint8_t *frame, uint32_t length, bool management, bool to_mcu, 
 	wf_tx_cidx[WF_TX_DATA] = next;
 	wf_wr(hw + 0x8, next);
 	for (unsigned i = 0; i < 2000; i++) {
-		if (wf_rd(hw + 0xc) == next) {
+		if ((wf_rd(hw + 0xc)&0xfffu) == next) {
 			return true;
 		}
 		delay(20);
@@ -1322,20 +1350,20 @@ wf_eapol(const uint8_t *message, uint32_t length)
 	memcpy(reply + 6, wf_address, 6);
 	reply[12] = 0x88;
 	reply[13] = 0x8e;
-	if (!wf_tx_ethernet(reply, 14 + reply_length) && wf_net.eapol_said <= 8) {
-		redwood_host_keep_add("connsys: step 17: the answer was NOT TAKEN by the DMA");
+	if (!wf_tx_ethernet(reply, 14 + reply_length)) {
+		redwood_host_keep_add("connsys: step 17: the answer was NOT TAKEN by the DMA");return;
 	}
 	/* a key already in is not put in again -- a message 3 or a group message sent once more would otherwise reset its
 	 * packet numbers (the key reinstallation of "KRACK"); a retransmission is answered, and that is all */
 	if (what == LX_WPA_KEYS && (!wf_net.keyed || memcmp(wf_net.pairwise_in, wf_net.wpa.pairwise, 16) != 0)) {
-		(void)wf_add_key(true, wf_net.wpa.pairwise, 16, 0, 4 /* CIPHER_SUITE_CCMP */, NULL);
+		if(!wf_add_key(true, wf_net.wpa.pairwise, 16, 0, 4 /* CIPHER_SUITE_CCMP */, NULL))return;
 		memcpy(wf_net.pairwise_in, wf_net.wpa.pairwise, 16);
 	}
 	if ((what == LX_WPA_KEYS || what == LX_WPA_GROUP) && wf_net.wpa.group_length <= sizeof(wf_net.group_in) &&
 	    (wf_net.group_in_length != wf_net.wpa.group_length || wf_net.group_in_index != wf_net.wpa.group_index ||
 	    memcmp(wf_net.group_in, wf_net.wpa.group, wf_net.wpa.group_length) != 0)) {
-		(void)wf_add_key(false, wf_net.wpa.group, wf_net.wpa.group_length, wf_net.wpa.group_index,
-		    wf_net.wpa.group_length == 32 ? 2 /* TKIP */ : 4 /* CCMP */, wf_net.wpa.group_counter);
+		if(!wf_add_key(false, wf_net.wpa.group, wf_net.wpa.group_length, wf_net.wpa.group_index,
+		    wf_net.wpa.group_length == 32 ? 2 /* TKIP */ : 4 /* CCMP */, wf_net.wpa.group_counter))return;
 		memcpy(wf_net.group_in, wf_net.wpa.group, wf_net.wpa.group_length);
 		wf_net.group_in_length = wf_net.wpa.group_length;
 		wf_net.group_in_index = wf_net.wpa.group_index;
@@ -1519,7 +1547,8 @@ wf_join(const struct redwood_sta_join *what)
 	wf_net.phy = wf_net.channel > 14 ? (1u << 3) : (wf_net.operational & 0x3f00) ? 0x3 : 0x1;
 	rsn_ie = wf_element(best, 48);
 	wf_net.secure = what->security == REDWOOD_STA_WPA2_PSK;
-	if (wf_net.secure != (rsn_ie != NULL)) {
+	if(gold59 && (!wf_net.secure || wf_net.channel>11 || !wf_net.channel))return EPROTONOSUPPORT;
+    if (wf_net.secure != (rsn_ie != NULL)) {
 		redwood_host_keep_add("connsys: step 17: the network is %s, and %s was asked for", rsn_ie != NULL ? "WPA2" : "open",
 		    wf_net.secure ? "WPA2" : "an open one");
 		return EPROTONOSUPPORT;
@@ -1538,8 +1567,8 @@ wf_join(const struct redwood_sta_join *what)
 		wf_net.wpa.rsn = wf_net.rsn;
 		wf_net.wpa.rsn_length = wf_net.rsn_length;
 	}
-	redwood_host_keep_add("connsys: step 17 [%u ms]: joining %02x:%02x:%02x:..:%02x on channel %u (%d dBm, %s, rates %#x basic %#x)",
-	    wf_ms(), wf_net.bssid[0], wf_net.bssid[1], wf_net.bssid[2], wf_net.bssid[5], wf_net.channel, best->rssi, wf_net.secure ?
+	redwood_host_keep_add("connsys: step 17 [%u ms]: joining on channel %u (%d dBm, %s, rates %#x basic %#x)",
+	    wf_ms(), wf_net.channel, best->rssi, wf_net.secure ?
 	    "WPA2" : "open", wf_net.operational, wf_net.basic);
 
 	(void)wf_bss_active(true);
@@ -1619,6 +1648,7 @@ wf_join(const struct redwood_sta_join *what)
 		memcpy(pm + 2, &wf_net.aid, 2);
 		memcpy(pm + 4, &best->beacon_interval, 2);
 		(void)wf_cmd(CMD_ID_INDICATE_PM_BSS_CONNECTED, true, pm, sizeof(pm));
+        if(gold59&&!wf_tx_ok)goto failed;
 	}
 	(void)wf_channel(false);
 	{
@@ -1712,8 +1742,9 @@ wf_op_scan(__unused const struct redwood_sta_scan *what)
 		return ENETDOWN;
 	}
 	wf_phase = REDWOOD_STA_SCANNING;
-	done = wf_scan();
-	wf_phase = REDWOOD_STA_IDLE;
+	if(gold59)passive59=what->passive;
+    done = wf_scan();
+	wf_phase = wf_net.linked?REDWOOD_STA_JOINED:REDWOOD_STA_IDLE;
 	lck_mtx_unlock(&wf_lock);
 	return done ? 0 : EIO;
 }
@@ -1743,6 +1774,7 @@ wf_op_join(const struct redwood_sta_join *what)
 	error = wf_join(what);
 	wf_phase = error == 0 ? REDWOOD_STA_JOINED : REDWOOD_STA_IDLE;
 	wf_last_error = error;
+    if(gold59)redwood_host_keep_add("G59 join result=%d associated=%d keyed=%d link=%d",error,wf_net.joined,wf_net.keyed,wf_net.linked);
 	lck_mtx_unlock(&wf_lock);
 	return error;
 }
@@ -1763,8 +1795,8 @@ static void
 wf_op_state(struct redwood_sta_state *state)
 {
 	bzero(state, sizeof(*state));
-	state->phase = wf_net.joined ? REDWOOD_STA_JOINED : wf_phase == REDWOOD_STA_JOINED ? REDWOOD_STA_IDLE : wf_phase;
-	if (wf_net.joined) {
+	state->phase = wf_net.linked ? REDWOOD_STA_JOINED : wf_phase == REDWOOD_STA_JOINED ? REDWOOD_STA_IDLE : wf_phase;
+	if (wf_net.linked) {
 		state->bss = wf_net.bss;
 	}
 	state->last_error = wf_last_error;
@@ -1781,7 +1813,7 @@ wf_op_channels(struct redwood_sta_channel *channels, unsigned most)
 	for (unsigned c = 1; c <= 13 && n < most; c++) {
 		channels[n++] = (struct redwood_sta_channel){ wf_frequency(c), 0 };
 	}
-	for (unsigned i = 0; i < sizeof(five) && n < most; i++) {
+	for (unsigned i = 0; !gold59 && i < sizeof(five) && n < most; i++) {
 		const bool radar = five[i] >= 52 && five[i] <= 144;
 
 		channels[n++] = (struct redwood_sta_channel){ wf_frequency(five[i]),
@@ -1909,4 +1941,32 @@ redwood_mtkwifi_start(uint32_t last)
 		}
 		bzero(&given, sizeof(given));
 	}
+}
+
+/* Loader completed WMT and WIFI_START, stopped PDMA and masked IRQs.
+ * Rebuild the same five rings only after checking the ownership contract. */
+void gold59_adopt(void);
+void gold59_adopt(void){
+    vm_offset_t infra=ml_io_map_unmappable(0x10000000u,0x8000,VM_WIMG_IO);
+    if(!infra)return;
+    #define REG59(x) (*(volatile uint32_t *)(infra+(x)))
+    bool valid=REG59(0x1380)==0xb100 && REG59(0x6304)==13 && (REG59(0x616c)&REG59(0x6170)&2) && !(REG59(0x7018)&4096);
+    #undef REG59
+    ml_io_unmap(infra,0x8000);
+    if(!valid){redwood_host_keep_add("G59 invalid handoff");return;}
+    gold59=true;wf_csr=ml_io_map_unmappable(WF_CSR_PHYS,WF_CSR_SIZE,VM_WIMG_IO);
+    wf_dma=ml_io_map_unmappable(DMA_BASE59,0xb0000,VM_WIMG_WCOMB);
+    if(!wf_csr||!wf_dma||!wf_driver_own()||wf_rd(0x80021010u)!=0x100a0000||wf_rd(SW_SYNC0)==~0u||(wf_rd(SW_SYNC0)&6)!=6||(wf_rd(WPDMA_GLO_CFG)&15)){
+        redwood_host_keep_add("G59 adoption rejected before DMA");return;
+    }
+    wf_wr(CONN_HIF_ON_IRQ_ENA,0);wf_seq=64;
+    wf_rings_init();wf_wr(WPDMA_INT_MSK,0);
+    read_random(wf_address,6);wf_address[0]=(wf_address[0]&0xfc)|2;
+    lck_mtx_lock(&wf_lock);passive59=true;bool ready=wf_scan();lck_mtx_unlock(&wf_lock);
+    if(!ready){wf_wr(WPDMA_GLO_CFG,wf_rd(WPDMA_GLO_CFG)&~5u);redwood_host_keep_add("G59 live scan failed; en0 withheld");return;}
+    memcpy(wf_link.address,wf_address,6);memcpy(wf_ops.address,wf_address,6);
+    wf_net_made=redwood_net_attach(&wf_link);
+    if(!wf_net_made){wf_wr(WPDMA_GLO_CFG,wf_rd(WPDMA_GLO_CFG)&~5u);redwood_host_keep_add("G59 en0 attach failed");return;}
+    wf_phase=REDWOOD_STA_IDLE;redwood_sta_attach(&wf_ops);wf_up=redwood_sta_present();
+    redwood_host_keep_add("G59 en0 attached STA=%d link=0",wf_up);
 }

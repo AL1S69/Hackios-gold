@@ -48,7 +48,7 @@ static int identify55(void){
                         unsigned hw=rd32(0x18002000u),fw=rd32(0x18002004u);
                         g16_field(" hw=",hw);g16_field(" rom=",fw);found=1;
 #ifndef MOCK54
-                        if(hw==0x8a00&&fw==0x8a00){out("\n");plog_flush();if(radio57()<0)return -1;}
+                        if(hw==0x8a00&&fw==0x8a00){out("\n");plog_flush();int run=radio57();if(run<0)return -1;if(run==2)return 2;}
 #endif
                     }
                 }
@@ -78,6 +78,9 @@ static int pins55(void){
         if(rd32(addr[i])!=next[i])goto restore_pins;
     }
     dbg_delay_us(150);result=domain54();if(result<0)return -1;
+#ifndef MOCK54
+    if(result==3&&live59==59)return 3;
+#endif
 restore_pins:
     if(!wifi52_off())return -1;
     while(n){int i=--n;if(next[i]==old[i])continue;

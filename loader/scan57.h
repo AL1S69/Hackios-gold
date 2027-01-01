@@ -22,11 +22,11 @@ static int memory57(const uint8_t *p,unsigned len){
 }
 struct seen57 {uint8_t id[6];unsigned ch;int dbm;};
 static struct seen57 hits57[64];static unsigned count57;
-static void beacon57(const uint8_t *p,unsigned n){
- if(n<16)return;
+static void beacon_layout59(const uint8_t *p,unsigned n,unsigned prefix){
+ if((prefix!=16&&prefix!=20)||n<prefix)return;
  unsigned len=p[0]+256u*p[1],type=p[2]+256u*p[3],g=(type>>9)&15;
  if(len>n||((type>>13)!=2&&(type&0xe00f)!=0xe001)||(p[6]&128)||(p[10]&0x3e))return;
- unsigned pos=16+((g&8)?16:0)+((g&1)?16:0)+((g&2)?8:0),vec=pos;
+ unsigned pos=prefix+((g&8)?16:0)+((g&1)?16:0)+((g&2)?8:0),vec=pos;
  pos+=((g&4)?24:0)+((p[6]&64)?2:0);if(len<pos+36)return;
  const uint8_t *f=p+pos;if(f[0]!=0x80||(f[1]&3)||(f[16]&1))return;
  unsigned nonzero=0;for(unsigned i=0;i<6;i++)nonzero|=f[16+i];if(!nonzero)return;
@@ -45,6 +45,7 @@ static void beacon57(const uint8_t *p,unsigned n){
  if(i==count57){memcpy(hits57[i].id,f+16,6);hits57[i].ch=ch;hits57[i].dbm=dbm;count57++;}
  else if(dbm>hits57[i].dbm)hits57[i].dbm=dbm;
 }
+#define beacon57(p,n) beacon_layout59((p),(n),16)
 static int done57(const uint8_t *p,unsigned len,unsigned seq){return len>=5&&p[0]==seq&&p[4]>0&&p[4]<=14;}
 static void request57(uint8_t *scan,unsigned sequence){
  memset(scan,0,1188);scan[0]=(uint8_t)sequence;scan[2]=0; /* passive */

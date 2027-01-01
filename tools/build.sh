@@ -27,7 +27,7 @@ case ${1:-test} in
    python3 - "$D/loader/mtkloader.bin" <<'PY'
 from pathlib import Path
 import sys
-b=Path(sys.argv[1]).read_bytes();assert b'GOLD58-SDROOT' in b
+b=Path(sys.argv[1]).read_bytes();assert b'GOLD60-SDROOT' in b
 Path('out/mtkloader.bin').write_bytes(b)
 PY
    cp "$D/root.sha256" out/loader-root.sha256
@@ -39,11 +39,14 @@ PY
    "${CL[@]}" -framework IOKit -install_name /redwood/lib/libredwood-sb.dylib -o "$D/root/lib/libredwood-sb.dylib" userland/gold/inject_sb.c
    "${CL[@]}" -Ikernel/overlay/bsd/dev -framework Foundation -framework UIKit -install_name /redwood/lib/libredwood-tweaks.dylib -o "$D/root/lib/libredwood-tweaks.dylib" userland/gold/inject_tweaks.c userland/gold/ax.m
    clang -Ikernel/overlay/bsd/dev -target arm64-apple-ios16.5 -isysroot "$D/deps/sdk/iPhoneOS16.5.xnu.sdk" -fblocks -O1 -fuse-ld=lld -framework CoreFoundation -framework IOKit -o "$D/root/bin/health41" userland/gold/health43.c
+   clang -target arm64-apple-ios16.5 -isysroot "$D/deps/sdk/iPhoneOS16.5.xnu.sdk" -fblocks -fobjc-arc -O1 -fuse-ld=lld -framework Foundation -framework SystemConfiguration -o "$D/root/bin/goldnet" userland/gold/goldnet.m
+   python3 tools/network60.py "$D/root"
    python3 tools/wifi52.py "$I/wifi" "$D/root/fw/connsys"
    cp userland/wallpapers/*.jpg "$D/root/share/"
+   if [[ -f "$I/wallpaper.jpg" ]]; then cp "$I/wallpaper.jpg" "$D/root/share/wallpaper.jpg"; fi
    python3 tools/apfs/mkapfs.py -z --plain fw -o "$D/root.apfs" redwood="$D/root";cp "$D/root.apfs" out/root.apfs;;
  pack|reference)
-   K=$R/out; version=GOLD58; if [[ $1 == reference ]];then K=$P;version=GOLD50;fi
+   K=$R/out; version=GOLD60; if [[ $1 == reference ]];then K=$P;version=GOLD50;fi
    if [[ $1 == pack ]];then sha256sum -c out/loader-root.sha256;fi
    python3 tools/check.py "$K/kernel"
    echo "63e1a3cd53610f5c2bb2b6a4232e931f3bd5b66dd770bda6495bf42e2dccf577  $P/boot_a.base.img" | sha256sum -c -

@@ -1,4 +1,18 @@
-# Gold Wi-Fi · GOLD58
+# Gold Wi-Fi · GOLD60
+
+G59 实机：启动扫描得到 9 个 BSS，XNU 二次被动扫描 11 个，两次主动扫描分别 6/8 个，两次 WPA2 关联及装钥成功（589/242 ms）。但 en0 没有 UP、没有 IPv4，普通数据帧发送数为零。退出时 redwood_wifi_quiesce 调用统计 printf 触发 Console I/O from interrupt-disabled context。G60 仅在普通线程输出统计；无线链路就绪时提升接口标志。
+
+G60 为系统网络实验版：新建 ramdisk launchd 作业，configd / IPConfiguration 管理 DHCP、路由及 DNS，mDNSResponder 提供系统解析。仅在 en0 的 Apple80211 状态查询成功后延迟执行系统 wifid；不抢占 com.apple.wifi.manager。不能把启动尝试等同于守护进程已工作。独立进程观察关联状态，若没有可用 IPv4 再限时请求 DHCP。保留设置 → Wi-Fi → 网络状态的手动入口；不要与系统列表同时发起连接。状态页仅展示真实地址；测试联网按钮仅在用户点击时通过系统 NSURLSession 访问 Apple HTTPS 测试页，不使用蜂窝数据。
+
+验收：同一个已授权 2.4GHz WPA2 热点，连接后等 20–45 秒。查看 `G60 station=4`、`G60 network IPv4/primary/router/dns` 和 `G60 Settings HTTPS`，切换热点再试。路由、DNS 和 HTTPS 分别判定。长按跳过无线硬件试验并阻止启动 wifid，但不会移除 configd 和 DNS 作业；如启动受阻回退 G59。未验证 5GHz、WPA3、密码持久化或状态栏同步。
+
+## GOLD59 历史记录
+
+G58 已实测 RXD=20，两个 ROM 读回均为 0x8a00，五段固件加载、13 信道扫描完成，但 0 个 BSS。G59 实验版按小米 nic_rxd_v1_fill_rfb 的 rxd_size 修正数据起点，并记录固件信标数与解析数。只有启动扫描完成且 PDMA 已停，才将活跃 MCU 和保留缓冲交给 XNU。XNU 复核电源、重映射、芯片与固件状态，重建队列，匹配新的被动扫描完成事件后再注册 en0 与 STA。返回引导器时尝试停止 DMA 和 MCU，随后整机重启。首次跨内核保持无线供电，可能卡死或重启；长按电源约 1.5 秒确认 iOS 可跳过整个无线流程。
+
+设置 → Wi-Fi → 扫描报告 → 扫描并连接：通过 Apple80211 ioctl 手动主动扫描 2.4GHz 1–11，选自己的 WPA2 个人热点，在设备本地输入密码。不要将密码写进构建输入或日志。此入口不是 wifid，未实现自动 DHCP；关联不代表有 IP 或互联网。未实机验证。使用 `tools/collect58.py --adb PATH --port PORT` 读取 Gold 过滤日志，查找 `G59 scan`、`G59 en0`、`G59 Settings`、`connsys: step 17`、`G59 join`、`G41 net`。不要公开原始日志或包含周围热点名称的截图。
+
+## GOLD58 历史记录
 
 G57 实机已确认 MCU idle=0x1d1e、WMT ready、建环通过，但停在 PDMA stage=2，未证实 ROM 响应，更没有扫描结果。G58 恢复原厂 HIF IRQ 及 PDMA mask 和错误事件设置，分开启用 PDMA 与 TX3 bypass。按匹配的 ROM 地址和序号识别 16/20 字节事件前缀，按 ECO 字段核对版本。这里只支持原有 16 字节数据帧解析，不能据事件前缀断言数据帧格式。
 

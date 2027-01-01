@@ -265,6 +265,8 @@ uint64_t xnu_fp[4];
 static struct gold58_report report58={.magic=G58_MAGIC};
 static int skip_wifi56;
 static volatile unsigned radio_active57;
+static unsigned live59;
+static void finish59(void);
 static uint64_t gold_start __attribute__((aligned(64)));
 static volatile uint64_t gold_entered __attribute__((aligned(64)));
 static void plog_flush(void);
@@ -915,6 +917,7 @@ static uint32_t build_device_tree(uint64_t dt_pa, uint64_t rd_pa, uint64_t rd_si
 
 	dt_begin(&w, "chosen");
     dt_prop(&w,"gold-wifi-scan",&report58,sizeof(report58));
+    dt_prop_u32(&w,"gold-wifi-live",live59);
 	dt_prop_str(&w, "darwin-board", "x6826b");
 	dt_prop(&w, "random-seed", seed, sizeof(seed));
 	dt_prop_u64(&w, "dram-base", XNU_PHYS_BASE);
@@ -1542,6 +1545,7 @@ void xnu_returned(uint64_t log_pa, uint64_t len, uint64_t reason, uint64_t code,
 	xnu_back = 1;
 	dcache_clean_range((uint64_t)&xnu_back, 8);
 	marker_set(MARK_DONE);
+    if(live59)finish59();
 	uint64_t screen = fbc.base;
 	fbc.base = 0; /* nothing drawn over XNU's console before it has been read */
 	dbg_puts("\n=== what the screen showed when XNU came back ===\n");
@@ -2170,6 +2174,16 @@ static int gold36_check_sd(void)
 #include "gold17_power.h"
 #include "wifi52.h"
 #include "wifi54.h"
+/* XNU has stopped the other CPUs. Never reset indexes under active DMA.
+ * All ordinary and fault returns go through board reset, not Android chain. */
+static void finish59(void){
+    if(live59!=59 || rd32(C54_PWR)!=13 || !ack54(2) || rd32(G16_INF+0x380)!=0xb100)return;
+    if(!stop57()){out("G59 DMA stop timeout; board reset required\n");return;}
+    wr32(C54_RST,0x88001000);sync54();dbg_delay_us(500);
+    if(!poll54(C54_RST,0xffffff,0x1000))return;
+    memset((void*)(uintptr_t)DMA57,0,0xb0000);memset((void*)(uintptr_t)EMI57,0,0x500000);sync54();
+    wr32(G16_INF+0x380,0x8000);sync54();out("G59 PDMA stopped MCU held; board reset follows\n");
+}
 #include "mfg0.h"
 #include "gpu19.h"
 
@@ -2331,7 +2345,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 		memset((void *)rd_pa, 0, rd_size);
 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
 	}
-	out("GOLD58-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+	out("GOLD60-SDROOT p2 read-only: return by 840s, watcher 870s\n");
 	marker_set(MARK_DONE);
 	plog_flush();
 	watcher_start();
@@ -2354,13 +2368,13 @@ static void __attribute__((noreturn)) run_xnu(void)
         if(reserved57)report58.stage=2;
         radio_active57=reserved57;
         int wifi54=reserved57?wifi54_cycle():0;
-        out(wifi54==4?"G57 WiFi MT6833 IP verified; restored\n":wifi54==3?"G57 WiFi CONN powered and restored; IP not confirmed\n":
+        out(wifi54==5?"G59 WiFi handing stopped PDMA and live MCU to XNU\n":wifi54==4?"G57 WiFi MT6833 IP verified; restored\n":wifi54==3?"G57 WiFi CONN powered and restored; IP not confirmed\n":
             wifi54==2?"G57 WiFi rails OK; CONN unconfirmed\n":
             wifi54==1?"G57 WiFi VCN33 unconfirmed\n":
             wifi54<0?"G57 WiFi uncertain state; resetting\n":"G57 WiFi prerequisites or VCN18 failed\n");
         plog_flush();if(wifi54<0)reset_board();
-        radio_active57=0;
-        if(staged57){memset((void*)(uintptr_t)DMA57,0,0xb0000);memset((void*)(uintptr_t)EMI57,0,0x500000);sync54();}
+        radio_active57=live59!=0;
+        if(staged57&&!live59){memset((void*)(uintptr_t)DMA57,0,0xb0000);memset((void*)(uintptr_t)EMI57,0,0x500000);sync54();}
     }
     int gold23_gpu=0;
     out("G36 sd0 APFS system; archive off\n");
@@ -2511,7 +2525,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 	if (left >= 100) *digits++ = '0' + left / 100;
 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
 	*digits++ = '0' + left % 10; *digits = 0;
-	out("GOLD58 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+	out("GOLD60 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
 	plog_flush();
 	out("Jumping to XNU...\n");

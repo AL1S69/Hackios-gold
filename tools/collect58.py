@@ -5,8 +5,9 @@ import argparse, pathlib, re, subprocess, time, os
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--adb',default='adb');parser.add_argument('--files',type=pathlib.Path,help='offline folder with both ramoops files')
+    parser.add_argument('--port',type=int,default=5037)
     args=parser.parse_args()
-    def adb(*a):return subprocess.check_output([args.adb,*a],timeout=45)
+    def adb(*a):return subprocess.check_output([args.adb,'-P',str(args.port),*a],timeout=45)
     if not args.files:
         if adb('shell','getprop','ro.product.device').strip()!=b'gold':raise SystemExit('Not Gold')
     lines=[]
@@ -15,7 +16,7 @@ def main():
         if len(data)<256:raise SystemExit('Missing or inaccessible '+name)
         lines.append('--- '+name+' ---');seen=set()
         for raw in data.splitlines():
-            m=re.search(rb'(GOLD5[78]-SDROOT|G5[5678] (?:CONN |WiFi |MCU |WMT |PDMA |ROM |RAM |driver own|SCAN_|BSS |Settings |system |free mblock|FW |soc2_2 |staging ROM|passive scan|scan incomplete|STOP |radio preflight)|G41 net |G25 compositor gate=|Jumping to XNU|\*\*\* loader fault:)',raw)
+            m=re.search(rb'(GOLD(?:5[789]|60)-SDROOT|G60 (?:station|network|IPConfiguration|DHCP|en0|starting native|wifid exec|no radio|Settings|services)|panic: Console I/O|connsys: (?:step 17|carried|step 15 \[)|G5[56789] (?:scan |join |invalid handoff|en0 |adoption |live scan |firmware |CONN |WiFi |MCU |WMT |PDMA |ROM |RAM |driver own|SCAN_|BSS |Settings |system |free mblock|FW |soc2_2 |staging ROM|passive scan|scan incomplete|STOP |radio preflight)|G41 net |G25 compositor gate=|Jumping to XNU|\*\*\* loader fault:)',raw)
             if not m:continue
             s=raw[m.start():m.start()+210].split(b'\0')[0].decode('ascii','replace')
             if s not in seen:lines.append(s);seen.add(s)

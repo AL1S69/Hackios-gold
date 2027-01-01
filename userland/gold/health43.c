@@ -50,8 +50,8 @@ int main(void){
         note("G41 ui +%d epoch=%lld brightness_request=%d soc=%d present=%d charger=%d",last,(long long)time(NULL),val("kern.redwood.backlight"),val("kern.redwood.battery_soc"),val("kern.redwood.battery_present"),val("kern.redwood.battery_charger_present"));
         wifi58(last);
         struct ifaddrs *list=NULL;int rc=getifaddrs(&list),up=0,en=0,ip=0;
-        if(!rc){for(struct ifaddrs *p=list;p;p=p->ifa_next){if(!p->ifa_name||!p->ifa_addr||(p->ifa_flags&IFF_LOOPBACK))continue;en|=!strncmp(p->ifa_name,"en",2);up|=!!(p->ifa_flags&IFF_UP);ip|=p->ifa_addr->sa_family==AF_INET;}freeifaddrs(list);}
-        note("G41 net +%d if_rc=%d en=%d up=%d v4=%d wifi=%d bt=%d BTtransport=%d",last,rc,en,up,ip,service("IO80211Interface"),service("IOBluetoothHCIController"),service("IOBluetoothHostControllerTransport"));
+        if(!rc){for(struct ifaddrs *p=list;p;p=p->ifa_next){if(!p->ifa_name||strcmp(p->ifa_name,"en0")||!p->ifa_addr||(p->ifa_flags&IFF_LOOPBACK))continue;en|=!strncmp(p->ifa_name,"en",2);up|=!!(p->ifa_flags&IFF_UP);ip|=p->ifa_addr->sa_family==AF_INET;}freeifaddrs(list);}
+        note("G41 net +%d if_rc=%d en=%d up=%d v4=%d wifi=%d bt=%d BTtransport=%d",last,rc,en,up,ip,service("RedwoodWLAN"),service("IOBluetoothHCIController"),service("IOBluetoothHostControllerTransport"));
         if(i<3)note("G41 dev +%d audio=%d mic=%d haptic=%d batteryIO=%d sd=%d archive=%d wifid=%d bluetoothd=%d",last,has("/dev/redwood-audio"),has("/dev/redwood-mic"),has("/dev/redwood-haptic"),service("RedwoodBattery"),has("/dev/sd0"),has("/dev/rgold_var"),has("/usr/sbin/wifid"),has("/usr/sbin/bluetoothd"));
     }return 0;
 }

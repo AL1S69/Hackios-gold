@@ -263,6 +263,10 @@ redwood_net_link_state(bool up)
 	if (net_ifp == NULL || up == net_link_up) {
 		return;
 	}
+	if (net_link->wireless && up) {
+		/* Publish a usable interface before IPConfiguration observes LINK_ON. */
+		ifnet_set_flags(net_ifp, IFF_UP | IFF_RUNNING, IFF_UP | IFF_RUNNING);
+	}
 	net_link_up = up;
 	printf("net: the link (%s) is %s\n", net_link->name, up ? "up" : "down");
 	net_link_event(net_ifp, up ? KEV_DL_LINK_ON : KEV_DL_LINK_OFF);

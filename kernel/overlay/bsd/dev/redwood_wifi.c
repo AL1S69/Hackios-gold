@@ -4130,7 +4130,7 @@ redwood_wifi_stop(void)
 void
 redwood_wifi_quiesce(void)
 {
-	redwood_apple80211_summary();           /* (also when the run is ended from the phone: five fingers) */
+	/* IRQs are off here. Only redwood_wifi_stop may print the ioctl summary. */
 	if (!dsp_started || dirty) {
 		return;
 	}

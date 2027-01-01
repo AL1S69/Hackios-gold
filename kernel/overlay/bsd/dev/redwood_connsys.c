@@ -1578,7 +1578,14 @@ static void gold55_files(__unused void *arg,__unused wait_result_t result){
         if(!ok)break;
         ready++;
     }
-    redwood_host_keep_add("G55 WiFi files=%u/3; MCU not released",ready);
+    redwood_host_keep_add("G59 firmware files=%u/3",ready);
+    DTEntry node;const void *prop;unsigned size;
+    if(ready==3 && report58.stage==10 && report58.layout==20 &&
+        SecureDTLookupEntry(NULL,"/chosen",&node)==kSuccess &&
+        SecureDTGetProperty(node,"gold-wifi-live",&prop,&size)==kSuccess && size==4){
+        uint32_t live;memcpy(&live,prop,4);
+        if(live==59){extern void gold59_adopt(void);gold59_adopt();}
+    }
     thread_terminate(current_thread());
 }
 void
