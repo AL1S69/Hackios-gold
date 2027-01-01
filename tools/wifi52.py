@@ -4,7 +4,8 @@ from pathlib import Path
 FILES={
 'soc2_2_ram_mcu_1_1_hdr.bin':(0xf0000000,'e705592fc939a24d992f6df78dac01c58fdc845c1ce27a29d546276c03ab1082'),
 'soc2_2_ram_wifi_1_1_hdr.bin':(0xf02a0000,'6f88a624813deb4b1b008885f936c6e06cba87397cfd5238e83251081a2d5589'),
-'WIFI_RAM_CODE_soc2_2_1_1.bin':(None,'4c090659dd886b27783e0ac1f52ad2463db89583fc8588c88cab9b96407ee8df')}
+'WIFI_RAM_CODE_soc2_2_1_1.bin':(None,'4c090659dd886b27783e0ac1f52ad2463db89583fc8588c88cab9b96407ee8df'),
+'soc2_2_ram_bt_1_1_hdr.bin':(0xf0170000,'719bfa45739f6a4502fa2b991e637e39312d6fefb7f8ed1ae21b1d50348a733a')}
 def stage(src,dest):
     verified={}
     for name,(addr,digest) in FILES.items():

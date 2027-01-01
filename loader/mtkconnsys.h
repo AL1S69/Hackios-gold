@@ -94,6 +94,9 @@ dt_words(const char *what, const uint8_t *value, uint32_t len)
 	out("\n");
 }
 
+static const uint8_t *radio_map57;
+static unsigned radio_len57,radio_nodes57,radio_conflict57;
+static uint64_t be64_57(const uint8_t *p){return ((uint64_t)dt_be32(p)<<32)|dt_be32(p+4);}
 static void
 connsys_dt_report(uint64_t dtb)
 {
@@ -114,7 +117,18 @@ connsys_dt_report(uint64_t dtb)
 		out("connsys: no flattened device tree from LK\n");
 		return;
 	}
-	structs = fdt + dt_be32(fdt + 8);
+    unsigned total57=dt_be32(fdt+4),res57=dt_be32(fdt+16);
+    if(total57<40 || total57>0x80000 || res57<40 || res57>total57-16 ||
+       dt_be32(fdt+8)>total57 || dt_be32(fdt+36)>total57-dt_be32(fdt+8) ||
+       dt_be32(fdt+12)>total57 || dt_be32(fdt+32)>total57-dt_be32(fdt+12))return;
+    for(;;){
+        if(res57>total57-16){radio_conflict57=1;break;}
+        uint64_t start=be64_57(fdt+res57),size=be64_57(fdt+res57+8);
+        if(!start&&!size)break;
+        if(overlap57(start,size))radio_conflict57=1;
+        res57+=16;
+    }
+    structs = fdt + dt_be32(fdt + 8);
 	strings = (const char *)(fdt + dt_be32(fdt + 12));
 	end = structs + dt_be32(fdt + 36);
 	out("connsys: Android's device tree, the nodes that say consys/conninfra/wifi/gps:\n");
@@ -146,7 +160,11 @@ connsys_dt_report(uint64_t dtb)
 			if (depth < 0) {
 				continue;
 			}
-			if (dt_streq(prop, "compatible")) {
+            if(depth==1 && dt_streq(level[depth].name,"memory") && dt_streq(prop,"mblock_info")){
+                if(radio_map57 || value>end || len>(unsigned)(end-value))radio_conflict57=1;
+                else {radio_map57=value;radio_len57=len;}
+            }
+            if (dt_streq(prop, "compatible")) {
 				level[depth].compatible = value;
 				level[depth].compatible_len = len;
 			} else if (dt_streq(prop, "reg")) {
@@ -174,7 +192,21 @@ connsys_dt_report(uint64_t dtb)
 			int wanted = dt_wanted(name, dt_len(name)) ||
 			    (level[depth].compatible && dt_wanted((const char *)level[depth].compatible, level[depth].compatible_len));
 
-			if (wanted && shown < 48) {
+            if(depth==2 && dt_streq(level[1].name,"reserved-memory")){
+                const uint8_t *reg=level[2].reg,*size=level[2].size,*range=level[2].ranges;
+                if(reg){
+                    if(level[2].reg_len%16)radio_conflict57=1;
+                    for(unsigned j=0;j+16<=level[2].reg_len;j+=16)
+                        if(overlap57(be64_57(reg+j),be64_57(reg+j+8)))radio_conflict57=1;
+                }else if(size && level[2].size_len==8 && range && level[2].ranges_len==16 &&
+                         be64_57(range)==0x40000000 && be64_57(range+8)==0x80000000){
+                    if(dt_streq(name,"consys-reserve-memory")&&be64_57(size)==0x500000)radio_nodes57|=1;
+                    if(dt_streq(name,"wifi-reserve-memory")&&be64_57(size)==0x600000)radio_nodes57|=2;
+                }
+            }
+            if(depth==1 && dt_streq(name,"consys@18002000") && level[1].compatible &&
+                dt_streq((const char*)level[1].compatible,"mediatek,mt6833-consys"))radio_nodes57|=4;
+            if (wanted && shown < 48) {
 				shown++;
 				out("  ");
 				out(depth > 0 ? level[depth - 1].name : "");

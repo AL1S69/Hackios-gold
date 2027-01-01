@@ -262,6 +262,7 @@ static const uint8_t *xkernel;  /* its Mach-O file, for symbols */
 /* XNU's x29, x30, TCR_EL1 and TTBR1_EL1 when it came back (start.S) */
 uint64_t xnu_fp[4];
 static int skip_wifi56;
+static volatile unsigned radio_active57;
 static uint64_t gold_start __attribute__((aligned(64)));
 static volatile uint64_t gold_entered __attribute__((aligned(64)));
 static void plog_flush(void);
@@ -408,6 +409,7 @@ static void out_dec(uint64_t v)
 	}
 }
 
+#include "scan57.h"
 #include "mtkconnsys.h"         /* Wi-Fi step 1: Android's device tree on CONNSYS, printed (uses out()) */
 
 /* ---- run state ---- */
@@ -1087,6 +1089,7 @@ void loader_fault(uint64_t vec, uint64_t esr, uint64_t elr, uint64_t far)
 	out(" FAR ");
 	out_hex(far);
 	out("\n");
+    if(radio_active57){plog_flush();reset_board();}
 	dbg_delay_ms(5000);
 	chain_android();
 }
@@ -2325,7 +2328,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 		memset((void *)rd_pa, 0, rd_size);
 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
 	}
-	out("GOLD56-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+	out("GOLD57-SDROOT p2 read-only: return by 840s, watcher 870s\n");
 	marker_set(MARK_DONE);
 	plog_flush();
 	watcher_start();
@@ -2341,14 +2344,18 @@ static void __attribute__((noreturn)) run_xnu(void)
 		plog_flush(); reset_board();
 	}
 	
-	if(skip_wifi56){out("G56 WiFi bypass; boot XNU without radio MMIO\n");plog_flush();}
+	if(skip_wifi56){out("G57 WiFi bypass; boot XNU without radio MMIO\n");plog_flush();}
     else if(sampled && gold_elapsed()<60){
-        int wifi54=wifi54_cycle();
-        out(wifi54==4?"G56 WiFi MT6833 IP verified; restored\n":wifi54==3?"G56 WiFi CONN powered and restored; MCU held during test\n":
-            wifi54==2?"G56 WiFi rails OK; CONN unconfirmed\n":
-            wifi54==1?"G56 WiFi VCN33 unconfirmed\n":
-            wifi54<0?"G56 WiFi uncertain state; resetting\n":"G56 WiFi prerequisites or VCN18 failed\n");
+        if(!prepare57(pi.ramdisk,pi.ramdisk_size)){out("G57 radio preflight rejected; continue without scan\n");plog_flush();}
+        radio_active57=reserved57;
+        int wifi54=reserved57?wifi54_cycle():0;
+        out(wifi54==4?"G57 WiFi MT6833 IP verified; restored\n":wifi54==3?"G57 WiFi CONN powered and restored; IP not confirmed\n":
+            wifi54==2?"G57 WiFi rails OK; CONN unconfirmed\n":
+            wifi54==1?"G57 WiFi VCN33 unconfirmed\n":
+            wifi54<0?"G57 WiFi uncertain state; resetting\n":"G57 WiFi prerequisites or VCN18 failed\n");
         plog_flush();if(wifi54<0)reset_board();
+        radio_active57=0;
+        if(staged57){memset((void*)(uintptr_t)DMA57,0,0xb0000);memset((void*)(uintptr_t)EMI57,0,0x500000);sync54();}
     }
     int gold23_gpu=0;
     out("G36 sd0 APFS system; archive off\n");
@@ -2499,7 +2506,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 	if (left >= 100) *digits++ = '0' + left / 100;
 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
 	*digits++ = '0' + left % 10; *digits = 0;
-	out("GOLD56 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+	out("GOLD57 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
 	plog_flush();
 	out("Jumping to XNU...\n");

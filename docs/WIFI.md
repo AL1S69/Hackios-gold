@@ -1,4 +1,16 @@
-# Gold Wi-Fi · GOLD56
+# Gold Wi-Fi · GOLD57
+
+## 一次性被动扫描（实验版，未真机确认）
+
+G56 实测：两路电源成功、`clock=0x30001 ip=0x100a0000 hw=0x8a00 rom=0x8a00`，恢复 stage=4，XNU 读取原三份固件。**没有证明 MCU 启动、DMA 可达或扫描成功。**
+
+G57 选择 iOS 后短按确认，loader 在跳转 XNU 前尝试一次扫描，按住约 1.5 秒再松开可跳过无线试验。不要用在其他板型。首次尝试真实无线 MCU 和 DMA，存在超时、重启和设备卡死风险，保留原厂恢复方式。只导出匿名计数和信道/信号，不关联热点。检查 console 中 `G57` 行，而非进入设置等列表。`SCAN_REQ_V2` 只表示准备发起；须有匹配序号的 `SCAN_DONE` 且 `unique_bss>0` 才能证明收到了热点。MCU 重置并恢复后 XNU 仍离线。若只有 `PDMA stopped stage=`，1=建环，2=ROM 查询，3=固件下载/启动，4=能力查询，5=配置，6=扫描。`G55 WiFi files` 来自沿用的内核检查，并非 loader 结果。
+
+Gold 原机 `mblock_info` 显示 Android 运行期的 BE/BF 地址在 LK 堆中。本版只在实时空闲表完整覆盖、无保留冲突时临时占用 0xb1000000 和 0xb2000000，退出前停 DMA、重新置复位、恢复映射、关域、清理缓冲。未修改 EMI MPU；可用 DRAM 不等于无线 MCU 已获访问权限。若映射不被硬件接受则停止，不尝试放宽保护。硬件不可恢复时走看守/重启。
+
+构建需在 `local/inputs/wifi/` 加入同批 `soc2_2_ram_bt_1_1_hdr.bin`（共享 ROM 资源，非开启蓝牙）；顺序 **root → loader → pack**。生成脚本查找匹配 SHA-256 的原始连续固件并绑定辅助卷，绝不提交固件。Xaga 的 scan_req_v2、双队列排空和完成事件判定可参考；Gold 使用原有 CONNAC PDMA TX3/15、RX0/1，不照搬 Xaga 的 WFDMA RX2 和 24 字节 RXD。扫描限制为 2.4 GHz 1–13，被动模式，零 probe 请求。自动化仅覆盖主机模拟、设备树回放、格式和启动链，尚不代表实际扫描。
+
+## GOLD56 历史记录
 
 ## 验收与应急入口
 

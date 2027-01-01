@@ -1,5 +1,5 @@
 /* MT6833 + primary MT6631. All writes are before XNU, with the recovery
- * watcher armed. No firmware execution, DMA, EMI writes or RF operations. */
+ * watcher armed. Gold57 runs only after IP and memory validation. */
 static int select55(unsigned from,unsigned to){
     unsigned c,m,v,s;
     if(!((from==0xf00&&to==0xd00)||(from==0xd00&&to==0xf00)))return 0;
@@ -25,6 +25,9 @@ static int live55(void){
     return r!=~0u&&(r&C54_CPU)&&!(a&0x46000)&&!(b&0x400)&&rd32(C54_PWR)==13&&ack54(2)
         &&poll54(G16_INF+0x258,0x400,0)&&poll54(G16_INF+0x228,0x2000,0);
 }
+#ifndef MOCK54
+#include "radio57.h"
+#endif
 static int identify55(void){
     /* Called only after both ACKs with reset still held. Restore protection
      * even if the first intermediate bus transition times out. */
@@ -44,6 +47,9 @@ static int identify55(void){
                     if(ip==0x100a0000 && live55() && rd32(0x180b1010u)==ip){
                         unsigned hw=rd32(0x18002000u),fw=rd32(0x18002004u);
                         g16_field(" hw=",hw);g16_field(" rom=",fw);found=1;
+#ifndef MOCK54
+                        if(hw==0x8a00&&fw==0x8a00){out("\n");plog_flush();if(radio57()<0)return -1;}
+#endif
                     }
                 }
                 out("\n");plog_flush();
