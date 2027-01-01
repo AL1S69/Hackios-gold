@@ -49,6 +49,9 @@ extern void delay(int usec);
 #define VM_WIMG_IO              0x7
 #define VM_WIMG_WCOMB           0x6
 
+#include "gold_flow62.h"
+static struct flow62 flowout62,flowin62;
+static unsigned changed62,reports62;
 static bool gold59;
 static bool passive59;
 #define DMA_BASE59 (gold59?0xb2000000u:REDWOOD_WIFI_DMA_PHYS)
@@ -601,6 +604,10 @@ struct wf_mail {
 static struct wf_mail wf_mail[WF_MAIL];
 static unsigned wf_mail_next;
 static struct redwood_sta_bss *wf_heard;        /* what the last scan heard, WF_BSS_MOST of it at most */
+#define WF_TOKEN_BASE                   0x100   /* (the MSDU IDs of ours: a TX 0 slot each) */
+#include "gold_tx66.h"
+static struct tx66_pool pool66;
+_Static_assert(G66_END<=0x600000 && G66_POOL>=WF_BUFS+(WF_TX_COUNT+WF_RX_COUNT)*WF_SLOTS*WF_SLOT_SIZE,"Gold DMA reservation");
 static unsigned wf_heard_count, wf_frames, wf_other_events, wf_rx_dropped, wf_rx_ethernets;
 /* what the joined network carried, said every 10 s while it is joined (wf_link_poll) */
 static struct {
@@ -827,10 +834,12 @@ wf_pump(uint8_t eid, uint8_t seq, uint8_t *body, uint32_t room)
 	int got, found = -1;
 
 	for (unsigned budget=64; budget && (got = wf_rx(WF_RX_DATA, wf_frame_buf, sizeof(wf_frame_buf), 0)) >= 0; budget--) {
+		if(gold59 && report66(&pool66,wf_frame_buf,(unsigned)got))continue;
 		wf_rx_frame(wf_frame_buf, (uint32_t)got);
 	}
 	for (unsigned budget=64; budget && found < 0 && (got = wf_rx(WF_RX_EVENT, wf_frame_buf, sizeof(wf_frame_buf), 0)) >= 0; budget--) {
 		unsigned prefix=gold59?20:INIT_RXD_SIZE;
+        if(gold59 && report66(&pool66,wf_frame_buf,(unsigned)got))continue;
         if((unsigned)got<prefix)continue;
         const uint8_t *e = wf_frame_buf + prefix;
 		const uint32_t length = (uint32_t)got > prefix + WIFI_EVENT_SIZE ? (uint32_t)got - prefix -
@@ -1065,7 +1074,7 @@ wf_step15(void)
 #define CMD_ID_INDICATE_PM_BSS_CONNECTED 0x16
 #define CMD_ID_CH_PRIVILEGE             0x1c
 #define EVENT_ID_CH_PRIVILEGE           0x10
-#define WF_TOKEN_BASE                   0x100   /* (the MSDU IDs of ours: a TX 0 slot each) */
+
 
 
 static struct {
@@ -1146,20 +1155,24 @@ wf_tx_msdu(const uint8_t *frame, uint32_t length, bool management, bool to_mcu, 
 {
 	const uint32_t hw = WPDMA_TX_RING + wf_tx_hw[WF_TX_DATA] * 0x10u;
 	const uint32_t slot = wf_tx_cidx[WF_TX_DATA], next = (slot + 1) % WF_SLOTS;
-	const uint32_t buffer = wf_buf_offset(true, WF_TX_DATA, slot), pa = DMA_BASE59 + buffer;
 	volatile uint32_t *d = wf_desc(true, WF_TX_DATA, slot);
-	uint8_t *b = (uint8_t *)(wf_dma + buffer);
-	uint8_t head[64];
-	uint16_t limit, msdu_id = (uint16_t)((WF_TOKEN_BASE + slot) | 0x8000u), len = (uint16_t)(length | 0x8000u);
-	const uint32_t count = 32 + length, payload = pa + 64;
-
-	if ((gold59 && !(d[1] & (1u<<31))) || length == 0 || 64 + length > WF_SLOT_SIZE) {
-		return false;
-	}
-	bzero(head, sizeof(head));
+    if(!length || length>WF_SLOT_SIZE-64)return false;
+    int token=(int)slot;
+    if(gold59){
+        uint32_t didx=wf_rd(hw+12)&4095u;
+        if(didx>=WF_SLOTS || didx==next || !(d[1]&(1u<<31))){pool66.blocked++;return false;}
+        token=reserve66(&pool66);
+        if(token<0){pool66.blocked++;return false;}
+    }
+    const uint32_t buffer=gold59?G66_POOL+(unsigned)token*WF_SLOT_SIZE:wf_buf_offset(true,WF_TX_DATA,slot);
+    const uint32_t pa=DMA_BASE59+buffer;
+    uint8_t *b=(uint8_t *)(wf_dma+buffer);
+    uint8_t head[64];
+    uint16_t msdu_id=(uint16_t)((WF_TOKEN_BASE+(unsigned)token)|0x8000u),len=(uint16_t)(length|0x8000u);
+    const uint32_t payload=pa+64;
+    bzero(head, sizeof(head));
 	wf_txd(head, frame, length, management, to_mcu, wlan, protect, 0);
-	(void)count;
-	(void)limit;
+
 	memcpy(head + 32, &msdu_id, 2);         /* the TXP: MSDU ID 0, its pointer and length (the last) */
 	memcpy(head + 40, &payload, 4);
 	memcpy(head + 44, &len, 2);
@@ -1172,11 +1185,14 @@ wf_tx_msdu(const uint8_t *frame, uint32_t length, bool management, bool to_mcu, 
 	__asm__ volatile ("dsb sy" ::: "memory");
 	wf_tx_cidx[WF_TX_DATA] = next;
 	wf_wr(hw + 0x8, next);
-	for (unsigned i = 0; i < 2000; i++) {
-		if ((wf_rd(hw + 0xc)&0xfffu) == next) {
-			return true;
-		}
-		delay(20);
+    __asm__ volatile("dsb sy" ::: "memory");
+    /* Never wait 40ms under wf_lock: RX must be able to return credits. */
+    if(gold59)return true;
+    for (unsigned i = 0; i < 2000; i++) {
+        if ((wf_rd(hw + 0xc)&0xfffu) == next) {
+            return true;
+        }
+        delay(20);
 	}
 	return false;
 }
@@ -1254,6 +1270,7 @@ wf_rx_ethernet(const uint8_t *frame, uint32_t length, bool protected)
 			wf_eapol(frame + 14, length - 14);
 		}
 	} else if (wf_net.linked) {
+		if(gold59&&!(frame[0]&1))classify62(&flowin62,frame,length);
 		redwood_net_input(frame, length);
 	}
 }
@@ -1673,7 +1690,8 @@ wf_join(const struct redwood_sta_join *what)
 			goto failed;
 		}
 	}
-	wf_net.linked = true;
+	if(gold59){bzero(&flowout62,sizeof(flowout62));bzero(&flowin62,sizeof(flowin62));changed62=reports62=0;}
+    wf_net.linked = true;
 	redwood_net_link_state(true);
 	redwood_host_keep_add("connsys: step 17 [%u ms]: THE NETWORK IS JOINED%s, %u ms in all", wf_ms(), wf_net.secure ?
 	    " AND ITS KEYS ARE IN" : "", wf_ms() - began);
@@ -1845,8 +1863,10 @@ wf_link_transmit(mbuf_t packet, size_t length)
 	sent = wf_net.linked && mbuf_copydata(packet, 0, length, frame) == 0 && wf_tx_ethernet(frame, (uint32_t)length);
 	if (sent) {
 		wf_st.tx++;
+        if(gold59)classify62(&flowout62,frame,(unsigned)length);
 	} else {
 		wf_st.tx_failed++;
+        if(gold59&&!(wf_st.tx_failed&(wf_st.tx_failed-1)))redwood_host_keep_add("G66 TX blocked=%u busy=%u freed=%u cpu=%u dma=%u status=%x",pool66.blocked,pool66.busy,pool66.returned,wf_tx_cidx[0],wf_rd(0x430c),wf_rd(0x4200));
 	}
 	lck_mtx_unlock(&wf_lock);
 	return sent;
@@ -1866,9 +1886,17 @@ wf_link_poll(void)
 	{
 		static uint32_t last;
 
-		if (wf_net.linked && wf_ms() - last >= 10000 && wf_st.said < 40) {
+		if(gold59 && wf_net.linked && wf_ms()-last>=10000 && reports62<24){
+            unsigned now=wf_st.tx+wf_st.unicast;
+            if(now!=changed62){
+                changed62=now;reports62++;
+                redwood_host_keep_add("G62 flow tx/rx arp=%u/%u dns=%u/%u tcp=%u/%u syn=%u/%u https=%u/%u dhcp=%u/%u",flowout62.arp,flowin62.arp,flowout62.dns,flowin62.dns,flowout62.tcp,flowin62.tcp,flowout62.syn,flowin62.syn,flowout62.https,flowin62.https,flowout62.dhcp,flowin62.dhcp);
+            }
+        }
+        if (wf_net.linked && wf_ms() - last >= 10000 && wf_st.said < 40) {
 			last = wf_ms();
 			wf_st.said++;
+            if(gold59)redwood_host_keep_add("G66 TX submitted=%u busy=%u freed=%u blocked=%u stale=%u bad=%u ver=%u cpu=%u dma=%u",wf_st.tx,pool66.busy,pool66.returned,pool66.blocked,pool66.stale,pool66.bad,pool66.version,wf_tx_cidx[0],wf_rd(0x430c));
 			redwood_host_keep_add("connsys: carried [%u ms]: sent %u (%u not), in: %u to us, %u to all -- ARP %u, UDP %u, TCP %u, "
 			    "other %u; dropped: %u in the clear, %u of another WTBL entry, %u with errors; events %u (%02x %02x %02x %02x), "
 			    "management %u (%02x %02x %02x %02x)", last, wf_st.tx, wf_st.tx_failed,
@@ -1955,7 +1983,7 @@ void gold59_adopt(void){
     ml_io_unmap(infra,0x8000);
     if(!valid){redwood_host_keep_add("G59 invalid handoff");return;}
     gold59=true;wf_csr=ml_io_map_unmappable(WF_CSR_PHYS,WF_CSR_SIZE,VM_WIMG_IO);
-    wf_dma=ml_io_map_unmappable(DMA_BASE59,0xb0000,VM_WIMG_WCOMB);
+    wf_dma=ml_io_map_unmappable(DMA_BASE59,G66_END,VM_WIMG_WCOMB);
     if(!wf_csr||!wf_dma||!wf_driver_own()||wf_rd(0x80021010u)!=0x100a0000||wf_rd(SW_SYNC0)==~0u||(wf_rd(SW_SYNC0)&6)!=6||(wf_rd(WPDMA_GLO_CFG)&15)){
         redwood_host_keep_add("G59 adoption rejected before DMA");return;
     }

@@ -25,6 +25,7 @@
 #include <kern/thread.h>
 #include <kern/clock.h>
 #include <pexpert/pexpert.h>
+#include <pexpert/device_tree.h>
 #include <libkern/c++/OSCollectionIterator.h>
 #include <libkern/c++/OSSymbol.h>
 #include <libkern/c++/OSString.h>
@@ -545,6 +546,28 @@ IOMobileFramebuffer::publishModes(void)
 extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
 extern "C" vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
 static TUNABLE(uint32_t, gFlipOn, "fb_flip", 0);
+static TUNABLE(uint32_t, board63, "gold_board", 0);
+extern "C" vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
+static volatile uint32_t *dsi63,*spm63;
+static uint8_t *scanout64,*shadow64;
+static unsigned frames64,windows64,fence63,over64;
+static uint64_t copy64,wait64,peak64;
+static bool display63(){
+    if(!spm63||!dsi63)return false;
+    unsigned a=spm63[0x16c/4],b=spm63[0x170/4];
+    return a!=~0u && b!=~0u && (a&b&(1u<<21)) && (spm63[0x354/4]&31)==13;
+}
+static bool blank63(){return (dsi63[0x164/4]&4096)!=0;}
+static bool sof63(volatile uint32_t *ovl){return (ovl[0x240/4]&1023)==2;}
+/* One fixed OVL address. Never wait through a full frame on the presenter. */
+static bool window64(volatile uint32_t *ovl){
+    if(!display63())return false;
+    if(!blank63()){
+        IOSleep(1);
+        if(!display63())return false;
+    }
+    return blank63() && sof63(ovl);
+}
 
 /*
  * Boot-arg fb_disp=1: read back the display pipe's own registers, once, into the log. The panel is
@@ -763,7 +786,26 @@ IOMobileFramebuffer::flipStart(void)
 	uint32_t scanned;
 	vm_offset_t second;
 
-	if (!gFlipOn) {
+	if(board63==6833){
+        DTEntry chosen;const void *prop=NULL;unsigned size=0;
+        fFlip=false;
+        redwood_host_keep_add("G64 fixed scanout hz=%u pitch=%u",refreshHz(),fRowBytes);
+        if(gFlipOn || refreshHz()!=60 || fPanelWidth!=1080 || fPanelHeight!=2400 || fRowBytes!=4352 || offset || picture!=0x9f6000 ||
+           SecureDTLookupEntry(NULL,"/chosen",&chosen)!=kSuccess || SecureDTGetProperty(chosen,"gold-fb-span",&prop,&size)!=kSuccess ||
+           size!=4 || !prop || *(const uint32_t*)prop!=0x1df0000)return;
+        spm63=(volatile uint32_t*)ml_io_map(0x10006000,0x1000);
+        dsi63=(volatile uint32_t*)ml_io_map(0x14013000,0x1000);
+        fOvl=(volatile uint32_t*)ml_io_map(0x14006000,0x1000);
+        if(!display63()||!fOvl || (dsi63[0x14/4]&3)!=1 || (dsi63[0x28/4]&65535)!=2452 ||
+           (dsi63[0x2c/4]&65535)!=2400 || fOvl[0xf40/4]!=0x73c10000 || (fOvl[0x44/4]&65535)!=4352 || fOvl[0x2c/4]!=1)return;
+        /* CPU-only staging; the display engine never sees this virtual address. */
+        shadow64=(uint8_t*)IOMalloc((size_t)picture);
+        if(!shadow64){redwood_host_keep_add("G64 no shadow; direct fallback");return;}
+        scanout64=fBase;memset(shadow64,0,(size_t)picture);
+        redwood_host_keep_add("G64 CPU shadow ready bytes=%x OVL=%x",(unsigned)picture,fOvl[0xf40/4]);
+        return;
+    }
+    if (!gFlipOn) {
 		return;
 	}
 	fOvl = (volatile uint32_t *) ml_io_map(FLIP_OVL0, PAGE_SIZE);
@@ -856,7 +898,7 @@ IOMobileFramebuffer::start(IOService * provider)
 		uint32_t scanned_pitch = 0;
 		const uint32_t geometry = 0x99c021c;      /* 2460 rows over 1080 columns, as OVL4 reads */
 
-		for (size_t i = 0; i < sizeof(gOvlBlocks) / sizeof(gOvlBlocks[0]); i++) {
+		for (size_t i = 0; board63!=6833 && i < sizeof(gOvlBlocks) / sizeof(gOvlBlocks[0]); i++) {
 			vm_offset_t window = ml_io_map((vm_offset_t) gOvlBlocks[i].base, PAGE_SIZE);
 			uint32_t src;
 			unsigned layer;
@@ -904,7 +946,7 @@ IOMobileFramebuffer::start(IOService * provider)
 		/*
 		 * Nothing was found, so the engine scans where the loader said: no shift to make up.
 		 */
-		fScannedBase = DISP_LOADER_FB_PHYS;
+		fScannedBase = board63==6833?0x73c10000u:DISP_LOADER_FB_PHYS;
 	}
 	if (fScannedPitch == 0) {
 		fScannedPitch = vinfo.v_rowbytes;
@@ -926,7 +968,7 @@ IOMobileFramebuffer::start(IOService * provider)
 	 * on the next swap says whether it took.
 	 */
 	fBase = (uint8_t *) vinfo.v_baseaddr;
-	if (gScanMove != 0 && fScannedBase != 0 && fScannedBase != DISP_LOADER_FB_PHYS) {
+	if (board63!=6833 && gScanMove != 0 && fScannedBase != 0 && fScannedBase != DISP_LOADER_FB_PHYS) {
 		uint64_t target = (uint64_t) (uint32_t) DISP_LOADER_FB_PHYS;
 
 		if (ovlPointAt(target)) {
@@ -940,7 +982,7 @@ IOMobileFramebuffer::start(IOService * provider)
 			    DISP_LOADER_FB_PHYS,
 			    (int) ((int32_t) fScannedBase - (int32_t) DISP_LOADER_FB_PHYS));
 		}
-	} else if (fScannedBase != DISP_LOADER_FB_PHYS) {
+	} else if (board63!=6833 && fScannedBase != DISP_LOADER_FB_PHYS) {
 		IOLog("MiniIOMobileFramebuffer: the engine scans %#x and the loader handed over %#x: "
 		    "the picture will be shifted by %d bytes a row\n", fScannedBase, DISP_LOADER_FB_PHYS,
 		    (int) ((int32_t) fScannedBase - (int32_t) DISP_LOADER_FB_PHYS));
@@ -1704,7 +1746,7 @@ IOMobileFramebuffer::presenter(void)
 		/* Only this thread consumes entries. Producers append, never mutate a queued entry.
          * Keep both surfaces pinned while checking fences outside fSwapLock. */
         if(fSwapsWaiting>1)backlog42++;
-        if(gMailbox42==1 && gSwapInUse && !fFlip && !gGoldDirty && fWidth==750 && fHeight==1624 && fSwapsShown>5 && !__atomic_load_n(&goldBlank,__ATOMIC_SEQ_CST)){
+        if(gMailbox42==1 && gSwapInUse && (!fFlip||board63==6833) && !gGoldDirty && fWidth==750 && fHeight==1624 && fSwapsShown>5 && !__atomic_load_n(&goldBlank,__ATOMIC_SEQ_CST)){
             for(unsigned i=1;i<SWAP_QUEUE && fSwapsWaiting>1;i++){
                 unsigned a=fSwapFirst,b=(a+1)%SWAP_QUEUE;
                 MiniIOSurface *u=fSwapSurfaces[a][0],*v=fSwapSurfaces[b][0];
@@ -1746,10 +1788,12 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 	uint32_t layers = 0;
 	MiniIOSurface * recorded = NULL;
 	bool report;
-
-	for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
+    bool skip63=false;
+    const bool staged64=board63==6833 && shadow64 && scanout64;
+    for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
 		if (surfaces[layer] != NULL && !MiniIOSurfaceDrawn(surfaces[layer], SWAP_GPU_MS)) {
-			IOLog("MiniIOMobileFramebuffer: swap %u: the GPU is not done with surface %u after %u ms; shown as it is\n",
+			if(board63==6833){skip63=true;fence63++;continue;}
+            IOLog("MiniIOMobileFramebuffer: swap %u: the GPU is not done with surface %u after %u ms; shown as it is\n",
 			    swapWord(swap, SWAP_ID), swapWord(swap, SWAP_SURFACE(layer)), SWAP_GPU_MS);
 		}
 	}
@@ -1812,15 +1856,15 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 	if (goldClear) {
 		IOLog("GOLD13 empty swap %u hold=%u before=%08x\n", swapWord(swap, SWAP_ID), goldKeep ? 1u : 0u, goldSample(fBase,fPanelWidth,fPanelHeight,fRowBytes));
 	}
-	if (fFlip) {
-		fBase = fFlipVA[fFront ^ 1];    /* (the picture not on the panel) */
-	}
+	if(staged64)fBase=shadow64;
+    else if(fFlip && !skip63)fBase=fFlipVA[fFront^1];
 	for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
 		uint32_t sid = swapWord(swap, SWAP_SURFACE(layer));
 		int32_t src[4], dst[4];
 		MiniIOSurface * s;
 
-		layers |= sid != 0 ? 1u << layer : 0;
+		if(skip63)continue;
+        layers |= sid != 0 ? 1u << layer : 0;
 		/* the frames' surfaces: is it a few, in turn? */
 		for (unsigned i = 0; layer == 0 && sid != 0 && i < 8; i++) {
 			if (fStatSurfaces[i] == 0 || fStatSurfaces[i] == sid) {
@@ -1872,8 +1916,22 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		IOLog("GOLD13 empty after=%08x\n", goldSample(fBase,fPanelWidth,fPanelHeight,fRowBytes));
 		goldMaybeArm();
 	}
-	if (fFlip) {
-		fFront ^= 1;
+	uint64_t before63=mach_absolute_time();
+    if(staged64){
+        if(!skip63 && layers && !goldKeep && display63() && fOvl[0xf40/4]==0x73c10000){
+            __builtin_arm_dsb(0xf);
+            bool blank=window64(fOvl);
+            uint64_t start=mach_absolute_time();wait64+=micros(start-before63);
+            /* Preserve the 32 padding bytes on every row. Workers have finished. */
+            for(unsigned y=0;y<2400;y++)memcpy(scanout64+y*4352u,shadow64+y*4352u,4320u);
+            __builtin_arm_dsb(0xf);
+            uint64_t elapsed=micros(mach_absolute_time()-start);
+            copy64+=elapsed;if(elapsed>peak64)peak64=elapsed;
+            frames64++;if(blank){windows64++;if(!display63()||!blank63())over64++;}
+        }
+        fBase=scanout64;
+    }else if (fFlip) {
+        fFront ^= 1;
 		fOvl[FLIP_OVL_L0_ADDR / 4] = fFlipPA[fFront];
 		__builtin_arm_dsb(0xf);
 	}
@@ -1910,7 +1968,7 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 
 	/* every five seconds in which something was drawn: how many frames, and what each cost here */
 	fStatFrames++;
-	fStatDrawing += mach_absolute_time() - began;
+	fStatDrawing += before63 - began;
 	if (fStatSince == 0) {
 		fStatSince = began;
 	}
@@ -1926,6 +1984,10 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		static unsigned measured;
 
         static unsigned g34reports;
+        if(board63==6833 && g34reports<110){
+            redwood_host_keep_add("G64 present shadow=%u n=%u vfp=%u crossed=%u fence=%u copy_us=%u peak_us=%u wait_us=%u target=%u",staged64?1u:0u,frames64,windows64,over64,fence63,(unsigned)(copy64/(frames64?frames64:1)),(unsigned)peak64,(unsigned)(wait64/(frames64?frames64:1)),refreshHz());
+            frames64=windows64=over64=0;copy64=wait64=peak64=0;
+        }
         if(fStatFrames && (g34reports%3==0 || fStatLost || merged42)){
             uint64_t sum=0,high=0;absolutetime_to_nanoseconds(wait42,&sum);absolutetime_to_nanoseconds(max42,&high);
             redwood_host_keep_add("G42 queue n=%u backlog=%u merged=%u held=%u lost=%u avg_us=%u max_us=%u",fStatFrames,backlog42,merged42,fStatHeld,fStatLost,(unsigned)(sum/fStatFrames/1000),(unsigned)(high/1000));

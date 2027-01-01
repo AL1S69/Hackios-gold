@@ -31,19 +31,7 @@ static NSString *ip60(void){
 static NSString *address60(void){
     NSString *ip=ip60();return ip?[NSString stringWithFormat:@"已关联 · IPv4 %@",ip]:@"已关联，正在等待 DHCP 分配 IPv4 地址。";
 }
-static void check60(UIViewController *vc){
-    if(ctl59(0,13,NULL,0)!=4||!ip60())return;
-    NSURLSessionConfiguration *cfg=[NSURLSessionConfiguration ephemeralSessionConfiguration];
-    cfg.allowsCellularAccess=NO;cfg.timeoutIntervalForRequest=8;cfg.timeoutIntervalForResource=12;
-    NSURLSession *session=[NSURLSession sessionWithConfiguration:cfg];
-    NSURL *target=[NSURL URLWithString:@"https://www.apple.com/library/test/success.html"];
-    [[session dataTaskWithURL:target completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
-        NSInteger status=[response isKindOfClass:NSHTTPURLResponse.class]?[(NSHTTPURLResponse*)response statusCode]:0;
-        BOOL ok=!error&&status==200&&[response.URL.host isEqual:target.host]&&data.length>0&&data.length<8192&&[data rangeOfData:[@"Success" dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0,data.length)].location!=NSNotFound&&ctl59(0,13,NULL,0)==4&&ip60()!=nil;
-        note49("G60 Settings HTTPS ok=%d http=%ld error=%ld",ok,(long)status,(long)error.code);
-        dispatch_async(dispatch_get_main_queue(),^{info59(vc,ok?@"Apple HTTPS 测试页访问成功。":[NSString stringWithFormat:@"未通过 Apple HTTPS 测试。HTTP %ld，错误 %ld。",(long)status,(long)error.code]);});
-    }] resume];[session finishTasksAndInvalidate];
-}
+#include "path62.inc"
 static void join59(UIViewController *vc,NSData *record,NSString *title){
     UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:@"仅连接你获准使用的 WPA2 个人热点。密码仅在本机本次使用。" preferredStyle:UIAlertControllerStyleAlert];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f){f.secureTextEntry=YES;f.autocorrectionType=UITextAutocorrectionTypeNo;f.placeholder=@"热点密码";}];

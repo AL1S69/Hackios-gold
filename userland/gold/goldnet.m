@@ -66,6 +66,19 @@ static int request(void){
     }
     mach_port_deallocate(mach_task_self(),server);return result;
 }
+extern CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef,CFStringRef);
+static int managed62(void){
+    SCDynamicStoreRef sc=SCDynamicStoreCreate(NULL,CFSTR("Gold62"),NULL,NULL);
+    if(!sc)return -1;
+    NSArray *keys=CFBridgingRelease(SCDynamicStoreCopyKeyList(sc,CFSTR("Setup:/Network/Service/[^/]+/Interface")));
+    int managed=keys?0:-1;
+    for(NSString *key in keys){
+        id iface=CFBridgingRelease(SCDynamicStoreCopyValue(sc,(__bridge CFStringRef)key));
+        if([iface isKindOfClass:NSDictionary.class]&&[iface[@"DeviceName"] isEqual:@"en0"]){managed=1;break;}
+    }
+    CFRelease(sc);return managed;
+}
+#include "service65.h"
 static void report(int elapsed,int ip){
     SCDynamicStoreRef sc=SCDynamicStoreCreate(NULL,CFSTR("Gold60"),NULL,NULL);
     if(!sc){note("G60 network t=%d IPv4=%d store=0",elapsed,ip);return;}
@@ -77,13 +90,20 @@ static void report(int elapsed,int ip){
     note("G60 network t=%d IPv4=%d store=1 primary=%d router=%d dns=%d",elapsed,ip,primary,router,servers);CFRelease(sc);
 }
 int main(int argc,char **argv){
-    if(argc!=2)return 1;
-    int native=!strcmp(argv[1],"wifid"),waited=0;
+    if(argc!=2||strcmp(argv[1],"ip"))return 1;
+    note("G61 IP coordinator uid=%u",(unsigned)getuid());
+    int waited=0;
     while(station()<0 && waited++<90)sleep(1);
-    if(station()<0){note("G60 no radio; skip job native=%d",native);return 0;}
-    if(native){
-        sleep(8);if(station()<0)return 0;
-        note("G60 starting native wifid after en0");execl("/usr/sbin/wifid","/usr/sbin/wifid",(char*)NULL);note("G60 wifid exec errno=%d",errno);return 1;
+    if(station()<0){note("G60 no radio; skip IP job");return 0;}
+    @autoreleasepool {
+        int managed=managed62();
+        for(int i=0;i<10 && managed!=1;i++){usleep(500000);managed=managed62();}
+        int action=0;
+        if(managed==0&&station()==0){
+            action=ensure65();
+            for(int i=0;i<20 && action>0 && managed!=1;i++){usleep(500000);managed=managed62();}
+        }
+        note("G65 SC en0 managed=%d action=%d",managed,action);
     }
     int prev=-1,elapsed=0,last=-1,submitted=0;
     for(int i=0;i<810;i++){@autoreleasepool{
@@ -92,7 +112,11 @@ int main(int argc,char **argv){
         if(state==4){
             if(!elapsed)note("G60 en0 flags rc=%d",flagsUp());
             int ip=ipv4();
-            if(!ip && !submitted && (elapsed==3||elapsed==14||elapsed==35) && station()==4)submitted=request()==0;
+            /* Let the real Wi-Fi service finish its lease, including on roam. */
+            if(!ip && !submitted && (elapsed==8||elapsed==40) && station()==4){
+                int managed=managed62();note("G62 DHCP t=%d managed=%d",elapsed,managed);
+                if(managed==0&&!ipv4()){submitted=1;(void)request();}
+            }
             if(ip!=last||elapsed==6||elapsed==20||elapsed==45||elapsed%120==119)report(elapsed,ip);
             last=ip;elapsed++;
         }else if(state==0||state<0){elapsed=0;last=-1;submitted=0;}

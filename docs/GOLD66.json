@@ -1,0 +1,18 @@
+{
+  "kernel": {
+    "size": 14733336,
+    "sha256": "ccfaeeb43db882ebef4c002fa997cf3e114dac08464d81acc4422045c1d3c705"
+  },
+  "ramdisk": {
+    "size": 8613888,
+    "sha256": "d87121f615c29fab0f6776bba6d7744bb6b00e4799fade6cbd7d1e0246c52f66"
+  },
+  "flashboot": {
+    "size": 4194304,
+    "sha256": "23c9830289d280d4fa70cea5170284c7355df1fc830891932117422f7e40f08c"
+  },
+  "GOLD66.img": {
+    "size": 27070464,
+    "sha256": "fd6f247e3c72a54bc414dfb5633b4a3b01b0298731d151d549a184c2992e7d84"
+  }
+}

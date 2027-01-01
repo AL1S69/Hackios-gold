@@ -19,7 +19,7 @@ static bool wait_wrap(unsigned want){
     for(unsigned i=0;i<500;i++){unsigned r=wrap_read(0x8a8);if(r==~0u)return false;if(((r>>1)&7)==want)return true;delay(1);}return false;
 }
 static bool sample_pmic(unsigned reg,unsigned *v){
-    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a && reg!=0x1d52 && reg!=0x1fae && reg!=0x1d56 && reg!=0x592 && reg!=0x594 && reg!=0x596 && reg!=0x598 && reg!=0x59c && reg!=0x59e && reg!=0x230c && reg!=0x2388 && reg!=0x2508 && reg!=0x2588 && reg!=0x2594 && reg!=0xd8a && reg!=0x1088)||!wait_wrap(0))return false;
+    if((reg!=0x40e && reg!=8 && reg!=0x2a && reg!=0x5aa && reg!=0xd9a && reg!=0xe0a && reg!=0x1d52 && reg!=0x1fae && reg!=0x1d56 && reg!=0x592 && reg!=0x594 && reg!=0x596 && reg!=0x598 && reg!=0x59c && reg!=0x59e && reg!=0x230c && reg!=0x2388 && reg!=0x2508 && reg!=0x2588 && reg!=0x2594 && reg!=0xd8a && reg!=0xa88 && reg!=0x1088)||!wait_wrap(0))return false;
     wrap_cmd(0x880,reg);if(!wait_wrap(6))return false;
     *v=wrap_read(0x894)&65535;wrap_cmd(0x8a4,1);return wait_wrap(0);
 }
@@ -47,7 +47,7 @@ static void probe41(unsigned tick){
         unsigned nominal=mode && act==2400 && sa==4 && bp==8 ? (fp==2452?60:fp==828?90:fp==20?120:0):0;
         unsigned confirm=r41(dsi41,0x28)&65535;
         if(confirm!=fp)nominal=0;
-        redwood_host_keep_add("G42 N17 VFP=%u/%u table=%u target90=%s mode=%u",fp,confirm,nominal,nominal==90?"match":"unconfirmed",mode);
+        redwood_host_keep_add("G42 N17 VFP=%u/%u table=%u target60=%s mode=%u",fp,confirm,nominal,nominal==60?"match":"unconfirmed",mode);
         redwood_host_keep_add("G41 DSI mode=%u active=%u vsa=%u vbp=%u vfp=%u hfp_wc=%x table_hz=%u",mode,act,sa,bp,fp,r41(dsi41,0x58),nominal);
     }else redwood_host_keep_add("G41 DSI not ready; read skipped");
     unsigned clk=0,afe=0,adc=0,dac=0,rcv=0;
@@ -69,7 +69,7 @@ static void setup41(void){
 /* gold_vib=2, MT6359P only. The Android regulator-vibrator board profile specifies 3.0V.
  * Change the selector only when disabled, restore it after verifying the output is off. */
 static bool pulse37;
-static unsigned hits41,cool41;
+static unsigned hits41,cool41,window63;
 static bool write44(unsigned reg,unsigned value){
     if(!((reg==0x1d52 && value<=1) || (reg==0x1fae && (value==0x900 || value==0xb00))))return false;
     if(!wait_wrap(0))return false;
@@ -95,11 +95,11 @@ static void vibr37(void){
     bool on=false,live=false,off=false,restored=false;
     if(selected){
         on=write44(0x1d52,1);live=on && rail44(1);
-        if(live)IOSleep(hits41==0?80:45);
+        if(live)IOSleep(35);
     }
     for(unsigned j=0;j<3 && !off;j++)off=write44(0x1d52,0)&&rail44(0);
     if(off)restored=sel==0xb00 || write44(0x1fae,sel);
-    hits41++;cool41=65;pulse37=live && off && restored && hits41<6;
+    hits41++;window63++;cool41=65;pulse37=live && off && restored;
     redwood_host_keep_add("G44 motor #%u orig=%x set3v=%u enable=%u monitor=%u off=%u restored=%u",hits41,sel,selected?1u:0u,on?1u:0u,live?1u:0u,off?1u:0u,restored?1u:0u);
 }
 /* Only the key thread owns motor state. No user-specified duration or voltage. */
@@ -123,7 +123,7 @@ static void key34(struct debounce34 *s,unsigned button,bool pressed){
     if(++s->changed<2)return;
     s->changed=0;s->held=pressed;
     redwood_touch_post(pressed?REDWOOD_BUTTON_DOWN:REDWOOD_BUTTON_UP,button,0,0);
-    if(pulse37 && !cool41 && (button==REDWOOD_BUTTON_VOLUME_DOWN || button==REDWOOD_BUTTON_VOLUME_UP) && pressed)vibr37();
+    if(pulse37 && window63<6 && !cool41 && (button==REDWOOD_BUTTON_VOLUME_DOWN || button==REDWOOD_BUTTON_VOLUME_UP) && pressed)vibr37();
     if(keylines++<40)redwood_host_keep_add("G34 key=%u down=%u",button,pressed?1u:0u);
 }
 /* Share the one PMIF reader with keys. No latch, charger or RTC writes. */
@@ -213,7 +213,7 @@ static void keythread34(__unused void *arg,__unused wait_result_t reason){
     int use_rtc=0;
     if(pm && PE_parse_boot_argn("gold_rtc",&use_rtc,sizeof(use_rtc)) && use_rtc==1)setclock38();
     int requested=0;unsigned sel=0,en=0;
-    /* gold_vib=0: no motor access, 1: inspect only, 2: up to six regulated pulses. */
+    /* gold_vib=0: no motor access, 1: inspect only, 2: at most six short pulses per 2500 polling ticks. */
     pulse37=false;
     if(pm && PE_parse_boot_argn("gold_vib",&requested,sizeof(requested)) && (requested==1 || requested==2)){
         unsigned mon=0;
@@ -232,7 +232,20 @@ static void keythread34(__unused void *arg,__unused wait_result_t reason){
     for(;;){
         IOSleep(12);
         if(cool41)cool41--;
-        if(__atomic_exchange_n(&tap47,0u,__ATOMIC_ACQ_REL) && pm && pulse37 && !cool41){
+        if(count && !(count%2500))window63=0;
+        if(pm && count%160==0){
+            extern void gold63_cable(int);
+            static int last=-2;static unsigned rounds;
+            unsigned a=0,b=0,cur=0;
+            int cable=sample_pmic(0xa88,&a)&&a!=65535&&sample_pmic(0xa88,&b)&&a==b?(int)(a&1):-1;
+            if(last!=cable||rounds++%30==0){
+                bool read63=sample_pmic(0xd8a,&cur);
+                redwood_host_keep_add("G63 CHRDET=%d raw=%x FG=%x valid=%d",cable,a,cur,read63?1:0);
+                last=cable;
+            }
+            gold63_cable(cable);
+        }
+        if(__atomic_exchange_n(&tap47,0u,__ATOMIC_ACQ_REL) && pm && pulse37 && window63<6 && !cool41){
             redwood_host_keep_add("G47 long press -> PMIF");vibr37();
         }
         if(gk)key34(&keys[2],REDWOOD_BUTTON_VOLUME_DOWN,!(*(volatile uint16_t*)(gk+4)&1));

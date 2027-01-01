@@ -457,7 +457,7 @@ static void display_alpha_off(void)
 	wr32(OVL0_BASE + OVL_L0_CON, con & ~(1u << 8));
 	out("G42 OVL base=");out_hex(OVL0_BASE);out(" addr=");out_hex(rd32(OVL0_BASE+OVL_L0_ADDR));
     out(" pitch=");out_hex(rd32(OVL0_BASE+OVL_L0_PITCH));out(" layers=");out_hex(rd32(OVL0_BASE+OVL_SRC_CON));
-    out(" LK span=");out_hex(LK_FB_SIZE);out(" required2=");out_hex(2ULL*PANEL_H*fb_pitch);out(" flip disabled\n");
+    out(" LK span=");out_hex(LK_FB_SIZE);out(" required2=");out_hex(2ULL*PANEL_H*fb_pitch);out(" DT reserved=");out_hex(fb_span63);out("\n");
     out("OVL0 L0_CON ");
 	out_hex(con);
 	out(" -> ");
@@ -918,6 +918,7 @@ static uint32_t build_device_tree(uint64_t dt_pa, uint64_t rd_pa, uint64_t rd_si
 	dt_begin(&w, "chosen");
     dt_prop(&w,"gold-wifi-scan",&report58,sizeof(report58));
     dt_prop_u32(&w,"gold-wifi-live",live59);
+    dt_prop_u32(&w,"gold-fb-span",skip_wifi56?0:fb_span63);
 	dt_prop_str(&w, "darwin-board", "x6826b");
 	dt_prop(&w, "random-seed", seed, sizeof(seed));
 	dt_prop_u64(&w, "dram-base", XNU_PHYS_BASE);
@@ -972,6 +973,12 @@ static uint32_t build_device_tree(uint64_t dt_pa, uint64_t rd_pa, uint64_t rd_si
 	dt_end(&w);
 	dt_end(&w);
 
+    if(live59==59 && report58.stage==10 && report58.layout==20){
+        dt_begin(&w,"wlan");
+        dt_prop_str(&w,"compatible","mediatek,mt6833-wlan");
+        dt_end(&w);
+        out("G61 wlan node present; native wifid eligible\n");
+    }
 	dt_begin(&w, "defaults");
 	dt_prop_u32(&w, "kern.vm_compressor", 2);
 	dt_end(&w);
@@ -2181,7 +2188,7 @@ static void finish59(void){
     if(!stop57()){out("G59 DMA stop timeout; board reset required\n");return;}
     wr32(C54_RST,0x88001000);sync54();dbg_delay_us(500);
     if(!poll54(C54_RST,0xffffff,0x1000))return;
-    memset((void*)(uintptr_t)DMA57,0,0xb0000);memset((void*)(uintptr_t)EMI57,0,0x500000);sync54();
+    memset((void*)(uintptr_t)DMA57,0,0x1b0000);memset((void*)(uintptr_t)EMI57,0,0x500000);sync54();
     wr32(G16_INF+0x380,0x8000);sync54();out("G59 PDMA stopped MCU held; board reset follows\n");
 }
 #include "mfg0.h"
@@ -2345,7 +2352,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 		memset((void *)rd_pa, 0, rd_size);
 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
 	}
-	out("GOLD60-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+	out("GOLD67-SDROOT p2 read-only: return by 840s, watcher 870s\n");
 	marker_set(MARK_DONE);
 	plog_flush();
 	watcher_start();
@@ -2374,7 +2381,7 @@ static void __attribute__((noreturn)) run_xnu(void)
             wifi54<0?"G57 WiFi uncertain state; resetting\n":"G57 WiFi prerequisites or VCN18 failed\n");
         plog_flush();if(wifi54<0)reset_board();
         radio_active57=live59!=0;
-        if(staged57&&!live59){memset((void*)(uintptr_t)DMA57,0,0xb0000);memset((void*)(uintptr_t)EMI57,0,0x500000);sync54();}
+        if(staged57&&!live59){memset((void*)(uintptr_t)DMA57,0,0x1b0000);memset((void*)(uintptr_t)EMI57,0,0x500000);sync54();}
     }
     int gold23_gpu=0;
     out("G36 sd0 APFS system; archive off\n");
@@ -2525,7 +2532,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 	if (left >= 100) *digits++ = '0' + left / 100;
 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
 	*digits++ = '0' + left % 10; *digits = 0;
-	out("GOLD60 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+	out("GOLD67 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
 	plog_flush();
 	out("Jumping to XNU...\n");

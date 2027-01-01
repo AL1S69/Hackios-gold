@@ -38,7 +38,9 @@ static void wifi58(int t){
     }
     note("G58 system +%d report=%d stage=%u reason=%u count=%u en0=%u controller=%d wlan=%d power_ioctl=%d power=%d",t,ok,r.stage,r.reason,r.total,index,ctl,wlan,rc,power);
 }
+#include "apps67.h"
 int main(void){
+    pthread_t monitor;if(!pthread_create(&monitor,NULL,watch67,NULL))pthread_detach(monitor);
     const int times[]={10,40,100,170,245,330,450,600,755};int last=0;
     note("G41 health begin uid=%u",(unsigned)getuid());
     for(unsigned i=0;i<sizeof(times)/sizeof(times[0]);i++){
@@ -49,6 +51,7 @@ int main(void){
         note("G41 vm +%d kr=%d page=%u free=%u active=%u inactive=%u wired=%u compressor=%u pageins=%llu",last,kr,(unsigned)page,MB(v.free_count),MB(v.active_count),MB(v.inactive_count),MB(v.wire_count),MB(v.compressor_page_count),(unsigned long long)v.pageins);
         note("G41 ui +%d epoch=%lld brightness_request=%d soc=%d present=%d charger=%d",last,(long long)time(NULL),val("kern.redwood.backlight"),val("kern.redwood.battery_soc"),val("kern.redwood.battery_present"),val("kern.redwood.battery_charger_present"));
         wifi58(last);
+        note("G66 app +%d local=%d docs=%d provider=%d photosdb=%d thumb=%d webkit=%d",last,has("/System/Library/Frameworks/FileProvider.framework/PlugIns/LocalStorageFileProvider.appex/Info.plist"),has("/private/var/mobile/Documents"),has("/private/var/mobile/Library/FileProvider"),has("/private/var/mobile/Media/PhotoData/Photos.sqlite"),has("/private/var/mobile/Media/PhotoData/Thumbnails"),has("/System/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.Networking.xpc/com.apple.WebKit.Networking"));
         struct ifaddrs *list=NULL;int rc=getifaddrs(&list),up=0,en=0,ip=0;
         if(!rc){for(struct ifaddrs *p=list;p;p=p->ifa_next){if(!p->ifa_name||strcmp(p->ifa_name,"en0")||!p->ifa_addr||(p->ifa_flags&IFF_LOOPBACK))continue;en|=!strncmp(p->ifa_name,"en",2);up|=!!(p->ifa_flags&IFF_UP);ip|=p->ifa_addr->sa_family==AF_INET;}freeifaddrs(list);}
         note("G41 net +%d if_rc=%d en=%d up=%d v4=%d wifi=%d bt=%d BTtransport=%d",last,rc,en,up,ip,service("RedwoodWLAN"),service("IOBluetoothHCIController"),service("IOBluetoothHostControllerTransport"));

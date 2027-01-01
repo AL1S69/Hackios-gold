@@ -16,7 +16,7 @@ def main():
         if len(data)<256:raise SystemExit('Missing or inaccessible '+name)
         lines.append('--- '+name+' ---');seen=set()
         for raw in data.splitlines():
-            m=re.search(rb'(GOLD(?:5[789]|60)-SDROOT|G60 (?:station|network|IPConfiguration|DHCP|en0|starting native|wifid exec|no radio|Settings|services)|panic: Console I/O|connsys: (?:step 17|carried|step 15 \[)|G5[56789] (?:scan |join |invalid handoff|en0 |adoption |live scan |firmware |CONN |WiFi |MCU |WMT |PDMA |ROM |RAM |driver own|SCAN_|BSS |Settings |system |free mblock|FW |soc2_2 |staging ROM|passive scan|scan incomplete|STOP |radio preflight)|G41 net |G25 compositor gate=|Jumping to XNU|\*\*\* loader fault:)',raw)
+            m=re.search(rb'(GOLD(?:5[789]|6[01234567])-SDROOT|G67 (?:monitor|process|exit) |G66 (?:TX|app) |G65 |G64 |G63 |G37 frames=|G42 (?:queue |slot=|N17 )|G41 (?:DSI |ui )|G44 motor |G47 long press|G24 triangle closed|G32 desktop mode=|G62 (?:system DNS|TCP |HTTPS |flow |metrics |result |DHCP )|G61 (?:IP coordinator|wlan node)|userspace panic: unexpected exec of non-platform binary|G60 (?:station|network|IPConfiguration|DHCP|en0|starting native|wifid exec|no radio|Settings|services)|panic: Console I/O|connsys: (?:step 17|carried|step 15 \[)|G5[56789] (?:scan |join |invalid handoff|en0 |adoption |live scan |firmware |CONN |WiFi |MCU |WMT |PDMA |ROM |RAM |driver own|SCAN_|BSS |Settings |system |free mblock|FW |soc2_2 |staging ROM|passive scan|scan incomplete|STOP |radio preflight)|G41 net |G25 compositor gate=|Jumping to XNU|\*\*\* loader fault:)',raw)
             if not m:continue
             s=raw[m.start():m.start()+210].split(b'\0')[0].decode('ascii','replace')
             if s not in seen:lines.append(s);seen.add(s)

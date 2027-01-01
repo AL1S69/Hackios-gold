@@ -94,6 +94,7 @@ dt_words(const char *what, const uint8_t *value, uint32_t len)
 	out("\n");
 }
 
+static unsigned fb_span63;
 static const uint8_t *radio_map57;
 static unsigned radio_len57,radio_nodes57,radio_conflict57;
 static uint64_t be64_57(const uint8_t *p){return ((uint64_t)dt_be32(p)<<32)|dt_be32(p+4);}
@@ -195,6 +196,8 @@ connsys_dt_report(uint64_t dtb)
             if(depth==2 && dt_streq(level[1].name,"reserved-memory")){
                 const uint8_t *reg=level[2].reg,*size=level[2].size,*range=level[2].ranges;
                 if(reg){
+                    if(level[2].reg_len==16 && level[2].compatible && dt_streq((const char*)level[2].compatible,"mediatek,framebuffer") &&
+                       be64_57(reg)==0x73c10000 && be64_57(reg+8)==0x1df0000)fb_span63=0x1df0000;
                     if(level[2].reg_len%16)radio_conflict57=1;
                     for(unsigned j=0;j+16<=level[2].reg_len;j+=16)
                         if(overlap57(be64_57(reg+j),be64_57(reg+j+8)))radio_conflict57=1;

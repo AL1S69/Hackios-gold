@@ -28,7 +28,7 @@ static void showWifi58(UIViewController *vc,SEL cmd,id sender){
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Gold · Wi-Fi" message:readWifi58() preferredStyle:UIAlertControllerStyleAlert];
     int state=if_nametoindex("en0")?ctl59(0,13,NULL,0):-ENXIO;
     if(state==0)[alert addAction:[UIAlertAction actionWithTitle:@"扫描并连接" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){scan59(vc);}]];
-    if(state==4&&ip60())[alert addAction:[UIAlertAction actionWithTitle:@"测试联网（Apple HTTPS）" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{check60(vc);});}]];
+    if(state==4&&ip60())[alert addAction:[UIAlertAction actionWithTitle:@"测试联网（Apple）" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{check60(vc);});}]];
     if(state==4)[alert addAction:[UIAlertAction actionWithTitle:@"断开连接" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){note49("G59 Settings leave rc=%d",ctl59(1,22,NULL,0));}]];
     [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
     [vc presentViewController:alert animated:YES completion:nil];

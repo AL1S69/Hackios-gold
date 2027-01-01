@@ -198,6 +198,8 @@ redwood_battery_init(void)
 }
 
 /* Only capacity and presence are known. No charge direction or temperature implied. */
+void gold63_cable(int present);
+void gold63_cable(int present){battery_charger_present=present;battery_charging=present==0?0:-1;}
 void gold35_capacity(int soc,int present);
 void gold50_capacity(int soc,int present,int mv);
 void gold35_capacity(int soc,int present){gold50_capacity(soc,present,-1);}
@@ -205,6 +207,6 @@ void gold50_capacity(int soc,int present,int mv){
     battery_soc_estimated=present && soc>=0 && mv>=0;
     battery_voltage_mv=present?mv:-1;
     battery_present=present==1;
-    battery_charger_present=-1;battery_charging=-1;
+    if(!present)gold63_cable(-1);
     battery_soc_percent=present && soc>=0 && soc<=100 ? soc : -1;
 }

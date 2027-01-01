@@ -1,4 +1,14 @@
-# Gold Wi-Fi · GOLD60
+# Gold Wi-Fi · GOLD62
+
+G61 实测：第一次关联超时，后两次成功。第一次成功后约 3 秒、重连后 t=33 系统观察到有效 IPv4，动态存储 primary/router/dns 都为 1；只代表存在配置。三次 HTTPS 均 -1001，驱动 TCP 接收计数为 0。原生 wifid 进程存在但 Wi-Fi 设置开关没有同步。退出未复现 G59 的 panic。
+
+G62 仅在系统没有为 en0 管理服务且仍缺地址时申请一次补充 DHCP，避免重连时重复提交。补上按需运行的原生 trustd，不改变信任策略。网络状态 → 测试联网：仅在点击后，对同一 Apple 测试目标并行记录系统解析、en0 IPv4 TCP 443 和 NSURLSession HTTPS 阶段，结果按实际返回展示。G62 flow 是每次关联后的发送/单播接收计数，DNS 仅统计 UDP 53，TCP 列是总计，https 列为 TCP 443 而非 TLS 验证。没有新增自动外部请求。G62 尚未实机验证。
+
+## GOLD61 历史记录
+
+G60 在系统启动时 panic：`unexpected exec of non-platform binary: /redwood/bin/goldnet: com.apple.wifid`。启动扫描 6 个、XNU 扫描 9 个，en0 注册后尚未关联。不要再用 G60 测联网。G61 的 com.apple.wifid 直接运行系统 /usr/sbin/wifid，使用 wlan 设备树条件；仅成功交接时生成该节点。自有 IP 协调器只在 com.redwood.ip60 下运行，不再执行 wifid。启动条件先于 XNU 二次扫描，不等于 STA 已就绪。保留 configd / DNS 和手动入口。先验证能进桌面，再检查系统列表、关联、IPv4 和 HTTPS。若系统服务仍影响启动，回退已实测的 G59。
+
+## GOLD60 历史记录
 
 G59 实机：启动扫描得到 9 个 BSS，XNU 二次被动扫描 11 个，两次主动扫描分别 6/8 个，两次 WPA2 关联及装钥成功（589/242 ms）。但 en0 没有 UP、没有 IPv4，普通数据帧发送数为零。退出时 redwood_wifi_quiesce 调用统计 printf 触发 Console I/O from interrupt-disabled context。G60 仅在普通线程输出统计；无线链路就绪时提升接口标志。
 

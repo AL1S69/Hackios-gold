@@ -25,7 +25,7 @@ def image(blob):
     length, pos = struct.unpack_from('<QQ',raw,40)
     need(pos == 0x40000 + ((length+15)&~15) and raw[pos:pos+4] == b'XNUP', 'XNUP offset')
     for i in (0,0x40000): need(raw[i+56:i+60] == b'ARMd', 'bad arm64 image')
-    need(any(v in raw[:0x40000] for v in (b'GOLD50-SDROOT', b'GOLD51-SDROOT', b'GOLD52-SDROOT', b'GOLD53-SDROOT', b'GOLD54-SDROOT', b'GOLD55-SDROOT', b'GOLD56-SDROOT', b'GOLD57-SDROOT', b'GOLD58-SDROOT', b'GOLD59-SDROOT', b'GOLD60-SDROOT')), 'loader version')
+    need(any(v in raw[:0x40000] for v in (b'GOLD50-SDROOT', b'GOLD51-SDROOT', b'GOLD52-SDROOT', b'GOLD53-SDROOT', b'GOLD54-SDROOT', b'GOLD55-SDROOT', b'GOLD56-SDROOT', b'GOLD57-SDROOT', b'GOLD58-SDROOT', b'GOLD59-SDROOT', b'GOLD60-SDROOT', b'GOLD61-SDROOT', b'GOLD62-SDROOT', b'GOLD63-SDROOT', b'GOLD64-SDROOT', b'GOLD65-SDROOT', b'GOLD66-SDROOT', b'GOLD67-SDROOT')), 'loader version')
     for key in (b'sd_root=1',b'cpus=7 small_cores_after=0',b'loader_return_after=810',b'GOLD19b watcher 870s'):
         need(key in raw[:0x40000], 'missing loader marker '+str(key))
     end = pos+8+struct.unpack_from('<I',raw,pos+4)[0];pos+=8;items={}
