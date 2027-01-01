@@ -1,10 +1,23 @@
 /* MT6833 AXI PDMA. Adapted from redwood_mtkwifi.c, polled one-shot.
  * No join, TX data, stored SSID or software-created success. */
 #define W57(x) (0x18000000u+(x))
+#include "event58.h"
+static unsigned echo58;
 static unsigned idx57[5],seq57;
 static const unsigned rings57[]={0x4300,0x43f0,0x4330,0x4400,0x4410};
 static unsigned slot57(unsigned r,unsigned s){return DMA57+0x10000+(r*32+s)*4096;}
 static unsigned desc57(unsigned r,unsigned s){return DMA57+0x4000+r*512+s*16;}
+static void trace58(unsigned ring){
+ unsigned base=W57(rings57[ring]);report58.seq=seq57;
+ report58.txcpu=rd32(base+8);report58.txdma=rd32(base+12);
+ report58.rx0=rd32(W57(0x440c));report58.rx1=rd32(W57(0x441c));
+ report58.irq=rd32(W57(0x4200));report58.glo=rd32(W57(0x4208));
+ g16_field("G58 PDMA stage=",report58.stage);g16_field(" reason=",report58.reason);g16_field(" seq=",seq57);
+ g16_field(" ring=",ring);g16_field(" cpu=",report58.txcpu);g16_field(" dma=",report58.txdma);
+ g16_field(" rx0=",report58.rx0);g16_field(" rx1=",report58.rx1);g16_field(" irq=",report58.irq);
+ g16_field(" glo=",report58.glo);g16_field(" len=",report58.rxlen);g16_field(" event=",report58.event);
+ g16_field(" rxd=",report58.layout);out("\n");plog_flush();
+}
 static int stop57(void){
  unsigned v=rd32(W57(0x4208));if(v==~0u)return 0;
  wr32(W57(0x4204),0);wr32(W57(0x4208),v&~5u);sync54();
@@ -23,7 +36,12 @@ static int rings_init57(void){
   const unsigned ext[]={0x4500,0x4508,0x450c,0x4580,0x4584};wr32(W57(ext[r]),0);sync54();
   if(rd32(base)!=desc57(r,0)||rd32(base+4)!=32||rd32(base+12)!=0||rd32(W57(ext[r]))!=0)return 0;
  }
- wr32(W57(0x4208),(v&~0xc30u)|0x44001a75u);sync54();return (rd32(W57(0x4208))&5)==5;
+ /* MT6833 CONNAC PDMA, not Xaga WFDMA. Match asicPdmaConfig then
+  * asicEnableFWDownload. Interrupts remain masked at the CPU. */
+ wr32(W57(0x41f4),0x3c);wr32(W57(0x4204),0x20080093);
+ wr32(W57(0x4208),(v&~0xff0u)|0x44001875u);wr32(W57(0x4224),0);sync54();
+ unsigned cfg=rd32(W57(0x4208));if(cfg==~0u||(cfg&5)!=5)return 0;
+ wr32(W57(0x4208),cfg|512u);sync54();return poll54(W57(0x4208),0x205,0x205);
 }
 static int send57(int init,unsigned cid,unsigned set,const void *p,unsigned len){
  unsigned r=init?2:1,s=idx57[r],d=desc57(r,s),next=(s+1)%32;
@@ -33,7 +51,7 @@ static int send57(int init,unsigned cid,unsigned set,const void *p,unsigned len)
  f[32]=n-32;f[33]=(n-32)>>8;f[36]=cid;f[37]=0xa0;f[38]=set;f[39]=++seq57;if(!init)f[42]=3;
  if(len)memcpy(f+64,p,len);
  wr32(d,slot57(r,s));wr32(d+4,(n<<16)|(1u<<30));sync54();wr32(W57(rings57[r]+8),next);sync54();
- uint64_t end=until57(150);while(dbg_ticks()<end){if(rd32(W57(rings57[r]+12))==next){idx57[r]=next;return 1;}dbg_delay_us(20);}return 0;
+ uint64_t end=until57(400);while(dbg_ticks()<end){if((rd32(W57(rings57[r]+12))&0xfff)==next){idx57[r]=next;return 1;}dbg_delay_us(20);}return 0;
 }
 static int receive57(unsigned r,uint8_t *f){
  unsigned s=idx57[r],d=desc57(r,s),flags=rd32(d+4);if(!(flags&0x80000000u))return 0;
@@ -45,12 +63,15 @@ static int event57(int init,unsigned eid,unsigned ms,uint8_t *body,unsigned cap)
  static uint8_t buf[3840];uint64_t end=until57(ms);unsigned hdr=init?8:12;
  while(dbg_ticks()<end && gold_elapsed()<55){
   for(unsigned r=3;r<5;r++){
-   int n=receive57(r,buf);if(n<0)return -1;if(n<16)continue;
+   int n=receive57(r,buf);if(n<0){report58.reason=4;return -1;}if(n<16)continue;
+   if(init){report58.rxlen=n;report58.event=n>=26?(unsigned)buf[20]|((unsigned)buf[21]<<8)|((unsigned)buf[24]<<16)|((unsigned)buf[25]<<24):0;}
    unsigned type=buf[2]+256u*buf[3];
    if(!init&&(type&0xe00f)!=0xe000){if(eid==13)beacon57(buf,n);continue;}
-   if(r!=4||(unsigned)n<16+hdr||buf[20]!=eid)continue;
-   if(eid!=13 && buf[21]!=(uint8_t)seq57)continue;
-   unsigned len=(unsigned)n-16-hdr;const uint8_t *p=buf+16+hdr;
+   if(r!=4 && !init)continue;
+   int offset=event_offset58(buf,(unsigned)n,eid,seq57,hdr,echo58,report58.layout);
+   if(offset<0)continue;
+   if(!report58.layout)report58.layout=(unsigned)offset;
+   unsigned len=(unsigned)n-(unsigned)offset-hdr;const uint8_t *p=buf+offset+hdr;
    if(eid==13&&!done57(p,len,1))continue;
    if(len>cap)len=cap;
    memcpy(body,p,len);return (int)len;
@@ -59,7 +80,10 @@ static int event57(int init,unsigned eid,unsigned ms,uint8_t *body,unsigned cap)
  }return -1;
 }
 static int initcmd57(unsigned id,const unsigned *p,unsigned n){
- uint8_t status=255;return send57(1,id,0,p,n)&&event57(1,1,2000,&status,1)==1&&!status;
+ uint8_t status=255;
+ if(!send57(1,id,0,p,n)){report58.reason=2;return 0;}
+ if(event57(1,1,2000,&status,1)!=1){if(!report58.reason)report58.reason=3;return 0;}
+ if(status){report58.reason=7;g16_field("G58 FW status=",status);out("\n");return 0;}return 1;
 }
 static int download57(const uint8_t *data,unsigned bytes){
  if(!gold55_layout(data,bytes,2))return 0;
@@ -79,33 +103,51 @@ static int download57(const uint8_t *data,unsigned bytes){
  for(unsigned i=0;i<500;i++){unsigned sync=rd32(W57(0xc1140));if(sync==~0u)return 0;if((sync&6)==6)return 1;dbg_delay_ms(10);}return 0;
 }
 static int passive57(const uint8_t *data,unsigned bytes){
+ report58.stage=5;
  out("G57 driver own\n");plog_flush();
  for(int i=0;i<10;i++){
   wr32(W57(0x7000),2);sync54();if(poll54(W57(0x7000),1,0))break;dbg_delay_ms(195);
  }
- if(rd32(W57(0x7000))&1)return 0;
+ if(rd32(W57(0x7000))&1){report58.reason=1;return 0;}
  if(rd32(W57(0x4208))&15)return -1;
  int success=0;unsigned stage=1;
- if(!rings_init57())goto stop;
+ unsigned irq=rd32(W57(0x7008));if(irq==~0u)return 0;
+ wr32(W57(0x7008),1);sync54();
+ if(!rings_init57()){report58.reason=1;goto stop;}
+ report58.stage=6;trace58(2);
  stage=2;
  for(unsigned i=0;i<2;i++){
   unsigned q[]={0,0x80021000u+i*4,0};uint8_t answer[8];
-  if(!send57(1,3,0,q,12)||event57(1,2,1000,answer,8)!=8||le57(answer)!=q[1]||(le57(answer+4)&65535)!=0x8a00)goto stop;
+  echo58=q[1];report58.rxlen=0;report58.event=0;
+  if(!send57(1,3,0,q,12)){report58.reason=2;goto stop;}
+  if(event57(1,2,1500,answer,8)!=8){if(!report58.reason)report58.reason=report58.rxlen?5:3;goto stop;}
+  g16_field("G58 ROM reg=",echo58);g16_field(" value=",le57(answer+4));out("\n");
+  if(le57(answer)!=echo58||!version58(i,le57(answer+4))){report58.reason=6;goto stop;}
+  echo58=0;trace58(2);
  }
- stage=3;out("G57 PDMA ROM ACK\n");plog_flush();if(!download57(data,bytes))goto stop;
- stage=4;wr32(W57(0x4208),rd32(W57(0x4208))&~512u);sync54();
+ report58.stage=7;stage=3;out("G57 PDMA ROM ACK\n");plog_flush();if(!download57(data,bytes))goto stop;
+ report58.stage=8;stage=4;wr32(W57(0x4208),rd32(W57(0x4208))&~512u);sync54();
  static uint8_t cap[2048],scan[1188],junk[3840];uint8_t basic[12]={0},act[12]={0,1,0,0,2,0x47,0x4f,0x4c,0x44,0x57,1,0},done[16];
  if(!send57(0,0x8a,0,NULL,0)||event57(0,0xec,1500,cap,sizeof cap)<4)goto stop;
  stage=5;if(!send57(0,2,1,basic,12)||!send57(0,0x11,1,act,12))goto stop;
  for(unsigned r=3;r<5;r++)for(unsigned i=0;i<32;i++){int got=receive57(r,junk);if(got<0)goto stop;if(!got)break;}
- count57=0;request57(scan,1);stage=6;out("G57 SCAN_REQ_V2 passive 2.4GHz\n");plog_flush();
+ report58.stage=9;count57=0;request57(scan,1);stage=6;out("G57 SCAN_REQ_V2 passive 2.4GHz\n");plog_flush();
  if(!send57(0,3,1,scan,sizeof scan)||event57(0,13,8500,done,sizeof done)<5)goto stop;
  for(unsigned i=0;i<32;i++){int n=receive57(3,junk);if(n<=0)break;beacon57(junk,n);}
  out("G57 SCAN_DONE channels=");out_dec(done[4]);out(" unique_bss=");out_dec(count57);out("\n");
  for(unsigned i=0;i<count57&&i<12;i++){out("G57 BSS channel=");out_dec(hits57[i].ch);if(hits57[i].dbm!=-127){out(" signal=-");out_dec(-hits57[i].dbm);out("dBm");}out("\n");}
+ report58.stage=10;report58.channels=done[4];report58.total=count57;
+ for(unsigned i=0;i<14;i++)report58.strongest[i]=-127;
+ for(unsigned i=0;i<count57;i++){
+   unsigned k=hits57[i].ch-1;report58.counts[k]++;
+   if(hits57[i].dbm>report58.strongest[k])report58.strongest[k]=hits57[i].dbm;
+ }
  success=1;act[1]=0;(void)send57(0,0x11,1,act,12);
 stop:
  if(!success){out("G57 PDMA stopped stage=");out_dec(stage);out("\n");}plog_flush();
+ if(!success&&!report58.reason)report58.reason=8;
+ trace58(stage>=4?1:2);
  if(!stop57())return -1;
+ wr32(W57(0x41f4),0);wr32(W57(0x7008),irq);sync54();
  memset(hits57,0,sizeof hits57);memset(junk,0,sizeof junk);return success;
 }

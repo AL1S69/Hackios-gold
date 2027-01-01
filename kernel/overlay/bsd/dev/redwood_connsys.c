@@ -1546,6 +1546,23 @@ connsys_firmware_thread(__unused void *parameter, __unused wait_result_t result)
 }
 
 #include "gold_soc22.h"
+#include <pexpert/device_tree.h>
+#include "gold_scan58.h"
+static struct gold58_report report58;
+SYSCTL_OPAQUE(_kern_redwood, OID_AUTO, gold_wifi_scan, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &report58, sizeof(report58), "S,gold58_report", "Boot Wi-Fi scan, not link state");
+static void import58(void){
+    DTEntry node;const void *p;unsigned size;
+    if(SecureDTLookupEntry(NULL,"/chosen",&node)!=kSuccess ||
+       SecureDTGetProperty(node,"gold-wifi-scan",&p,&size)!=kSuccess || size!=sizeof(report58)){
+        redwood_host_keep_add("G58 WiFi no handoff");return;
+    }
+    struct gold58_report v;memcpy(&v,p,size);
+    if(!valid58(&v)){redwood_host_keep_add("G58 WiFi invalid handoff");return;}
+    report58=v;
+    redwood_host_keep_add("G58 WiFi stage=%u reason=%u channels=%u bss=%u seq=%u layout=%u",v.stage,v.reason,v.channels,v.total,v.seq,v.layout);
+    redwood_host_keep_add("G58 PDMA tx=%x/%x rx=%x/%x irq=%x glo=%x len=%u event=%x",v.txcpu,v.txdma,v.rx0,v.rx1,v.irq,v.glo,v.rxlen,v.event);
+}
 static void gold55_files(__unused void *arg,__unused wait_result_t result){
     static const char *const files[]={"soc2_2_ram_mcu_1_1_hdr.bin","soc2_2_ram_wifi_1_1_hdr.bin","WIFI_RAM_CODE_soc2_2_1_1.bin"};
     unsigned ready=0;
@@ -1569,6 +1586,7 @@ redwood_connsys_init(void)
 {
     uint32_t board55=0;
     if(PE_parse_boot_argn("gold_board",&board55,sizeof(board55))&&board55==6833){
+        import58();
         /* Do not fall through to the incompatible MT6768 register and EMI map. */
         thread_t worker;
         if(kernel_thread_start(gold55_files,NULL,&worker)==KERN_SUCCESS)thread_deallocate(worker);

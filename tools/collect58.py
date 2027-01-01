@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Collect only Gold wireless diagnostics; never print Wi-Fi identifiers or passwords."""
+import argparse, pathlib, re, subprocess, time, os
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--adb',default='adb');parser.add_argument('--files',type=pathlib.Path,help='offline folder with both ramoops files')
+    args=parser.parse_args()
+    def adb(*a):return subprocess.check_output([args.adb,*a],timeout=45)
+    if not args.files:
+        if adb('shell','getprop','ro.product.device').strip()!=b'gold':raise SystemExit('Not Gold')
+    lines=[]
+    for name in ('console-ramoops-0','pmsg-ramoops-0'):
+        data=(args.files/name).read_bytes() if args.files else adb('exec-out','su','-c','cat /sys/fs/pstore/'+name)
+        if len(data)<256:raise SystemExit('Missing or inaccessible '+name)
+        lines.append('--- '+name+' ---');seen=set()
+        for raw in data.splitlines():
+            m=re.search(rb'(GOLD5[78]-SDROOT|G5[5678] (?:CONN |WiFi |MCU |WMT |PDMA |ROM |RAM |driver own|SCAN_|BSS |Settings |system |free mblock|FW |soc2_2 |staging ROM|passive scan|scan incomplete|STOP |radio preflight)|G41 net |G25 compositor gate=|Jumping to XNU|\*\*\* loader fault:)',raw)
+            if not m:continue
+            s=raw[m.start():m.start()+210].split(b'\0')[0].decode('ascii','replace')
+            if s not in seen:lines.append(s);seen.add(s)
+    out=pathlib.Path(__file__).resolve().parents[1]/'out';out.mkdir(exist_ok=True)
+    path=out/time.strftime('gold-wifi-%Y%m%d-%H%M%S.txt');
+    with path.open('x',encoding='utf8') as f:f.write('\n'.join(lines)+'\n')
+    print(path)
+if __name__=='__main__':main()

@@ -6,6 +6,7 @@
 #import <string.h>
 #import <stdio.h>
 static void note49(const char *fmt,...){char b[200];va_list a;va_start(a,fmt);vsnprintf(b,sizeof b,fmt,a);va_end(a);sysctlbyname("kern.redwood.host_keep",NULL,NULL,b,strnlen(b,sizeof(b)-1));}
+#include "wifi58.inc"
 static NSUncaughtExceptionHandler *previous49;
 static void exception49(NSException *e){
  note49("G49 Preferences exception=%s",e.name.UTF8String);
@@ -65,7 +66,8 @@ __attribute__((constructor)) static void start49(void){
  @autoreleasepool {
   note49("G49 Preferences active pid=%d",getpid());
   previous49=NSGetUncaughtExceptionHandler();NSSetUncaughtExceptionHandler(exception49);
-  [[NSNotificationCenter defaultCenter] addObserverForName:NSBundleDidLoadNotification object:nil queue:nil usingBlock:^(NSNotification *n){if([[[n object] bundleIdentifier] isEqualToString:@"com.apple.AccessibilitySettings"])install49();}];
-  install49();
+  [[NSNotificationCenter defaultCenter] addObserverForName:NSBundleDidLoadNotification object:nil queue:nil usingBlock:^(NSNotification *n){if([[[n object] bundleIdentifier] isEqualToString:@"com.apple.AccessibilitySettings"])install49();
+   if([[[n object] bundleIdentifier] isEqualToString:@"com.apple.WiFiSettings"])installWifi58();}];
+  install49();dispatch_async(dispatch_get_main_queue(),^{installWifi58();(void)readWifi58();});
  }
 }

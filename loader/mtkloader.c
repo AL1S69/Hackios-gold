@@ -261,6 +261,8 @@ static struct xnu_syms xsyms; /* of the kernel that was started; kept for when i
 static const uint8_t *xkernel;  /* its Mach-O file, for symbols */
 /* XNU's x29, x30, TCR_EL1 and TTBR1_EL1 when it came back (start.S) */
 uint64_t xnu_fp[4];
+#include "gold_scan58.h"
+static struct gold58_report report58={.magic=G58_MAGIC};
 static int skip_wifi56;
 static volatile unsigned radio_active57;
 static uint64_t gold_start __attribute__((aligned(64)));
@@ -912,6 +914,7 @@ static uint32_t build_device_tree(uint64_t dt_pa, uint64_t rd_pa, uint64_t rd_si
 	dt_prop_u32(&w, "#size-cells", 2);
 
 	dt_begin(&w, "chosen");
+    dt_prop(&w,"gold-wifi-scan",&report58,sizeof(report58));
 	dt_prop_str(&w, "darwin-board", "x6826b");
 	dt_prop(&w, "random-seed", seed, sizeof(seed));
 	dt_prop_u64(&w, "dram-base", XNU_PHYS_BASE);
@@ -2328,7 +2331,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 		memset((void *)rd_pa, 0, rd_size);
 		memcpy((void *)rd_pa, pi.ramdisk, pi.ramdisk_size);
 	}
-	out("GOLD57-SDROOT p2 read-only: return by 840s, watcher 870s\n");
+	out("GOLD58-SDROOT p2 read-only: return by 840s, watcher 870s\n");
 	marker_set(MARK_DONE);
 	plog_flush();
 	watcher_start();
@@ -2346,7 +2349,9 @@ static void __attribute__((noreturn)) run_xnu(void)
 	
 	if(skip_wifi56){out("G57 WiFi bypass; boot XNU without radio MMIO\n");plog_flush();}
     else if(sampled && gold_elapsed()<60){
+        report58.stage=1;
         if(!prepare57(pi.ramdisk,pi.ramdisk_size)){out("G57 radio preflight rejected; continue without scan\n");plog_flush();}
+        if(reserved57)report58.stage=2;
         radio_active57=reserved57;
         int wifi54=reserved57?wifi54_cycle():0;
         out(wifi54==4?"G57 WiFi MT6833 IP verified; restored\n":wifi54==3?"G57 WiFi CONN powered and restored; IP not confirmed\n":
@@ -2506,7 +2511,7 @@ static void __attribute__((noreturn)) run_xnu(void)
 	if (left >= 100) *digits++ = '0' + left / 100;
 	if (left >= 10) *digits++ = '0' + left / 10 % 10;
 	*digits++ = '0' + left % 10; *digits = 0;
-	out("GOLD57 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
+	out("GOLD58 elapsed s: "); out_dec(elapsed); out(" boot-args: "); out(ba->commandLine); out("\n");
 	gold_entered = 1; dcache_clean_range((uint64_t)&gold_entered, 8);
 	plog_flush();
 	out("Jumping to XNU...\n");

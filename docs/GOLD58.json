@@ -1,0 +1,18 @@
+{
+  "kernel": {
+    "size": 14715816,
+    "sha256": "bee1cc4bbcd0c1561fba18229f4132a616bb8ff692d60f7800a99b86c7e60450"
+  },
+  "ramdisk": {
+    "size": 7929856,
+    "sha256": "1900875dacdc7b391ea5ad27e617c2bd5f1d60e6f15714b89cb59faf054c2db5"
+  },
+  "flashboot": {
+    "size": 4194304,
+    "sha256": "23c9830289d280d4fa70cea5170284c7355df1fc830891932117422f7e40f08c"
+  },
+  "GOLD58.img": {
+    "size": 26390528,
+    "sha256": "f0985624baa8ea71e481a84f9d095cf3e988c980efd0ef9e5ef1c59ba308a6ec"
+  }
+}

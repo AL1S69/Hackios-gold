@@ -1,4 +1,14 @@
-# Gold Wi-Fi · GOLD57
+# Gold Wi-Fi · GOLD58
+
+G57 实机已确认 MCU idle=0x1d1e、WMT ready、建环通过，但停在 PDMA stage=2，未证实 ROM 响应，更没有扫描结果。G58 恢复原厂 HIF IRQ 及 PDMA mask 和错误事件设置，分开启用 PDMA 与 TX3 bypass。按匹配的 ROM 地址和序号识别 16/20 字节事件前缀，按 ECO 字段核对版本。这里只支持原有 16 字节数据帧解析，不能据事件前缀断言数据帧格式。
+
+`/chosen/gold-wifi-scan` → XNU `kern.redwood.gold_wifi_scan` → 设置 → Wi-Fi → 扫描报告。此处只展示匿名的本次开机结果，不是常驻驱动或原生可连接列表。没有注册虚构网卡、自动打开无线或启动 wifid。`G58 system` 对照 en0、IO80211Controller 和 RedwoodWLAN；仅三者存在时查询 Apple80211 电源，-1 表示未查询。`G58 Settings WiFi panel visible` 证明设置控制器回调执行，不代表点击成功。
+
+- G58 stage：0 跳过、1 内存/文件、2 供电、3 MCU、4 WMT、5 PDMA、6 ROM、7 下载、8 NIC/基本配置、9 扫描请求、10 扫描完成。旧 `G57 PDMA stopped stage` 仍是旧阶段编号。
+- reason：0 无细分错误、1 所有权或建环、2 TX、3 未收到匹配回复、4 接收描述符异常、5 收到但未匹配、6 版本、7 固件拒绝、8 其他。`event` 是初始化事件候选头字段，非完整帧。TX/RX 索引及 IRQ、GLO 同时写入 loader 和 XNU 摘要。
+- 测试时短按确认进入 iOS，进入 Wi-Fi 页面再返回，等待至少 100 秒。回到 Android 后用 `python3 tools/collect58.py --adb /path/to/adb` 读取当前两份 pstore 的 Gold 相关行，或 `--files DIR` 读取离线日志。脚本不修改设备。设备未启动 XNU 时只能依靠 console。保留两份原始文件供本地排查，公开前检查隐私。
+
+## GOLD57 基线
 
 ## 一次性被动扫描（实验版，未真机确认）
 

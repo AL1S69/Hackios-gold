@@ -39,6 +39,7 @@ static int radio57(void){
  if(!reserved57||!live55())return 0;
  unsigned old=rd32(G16_INF+0x380),peri=rd32(G16_INF+0x388),reset=rd32(C54_RST),cg=rd32(G16_INF+0x90);
  if(old!=0x8000||peri!=0x1000||reset!=0x1000||cg==~0u){out("G57 STOP inherited map or reset\n");return 0;}
+ report58.stage=3;
  out("G57 staging ROM images\n");plog_flush();if(!stage57())return 0;
  int result=0;unsigned target=EMI57>>16;
  wr32(G16_INF+0x380,target);sync54();if(rd32(G16_INF+0x380)!=target)goto restore;
@@ -55,6 +56,7 @@ static int radio57(void){
  g16_field("G57 MCU idle=",idle);out("\n");plog_flush();if(idle!=0x1d1e)goto reset_mcu;
  if(cg&0x80000000u){wr32(G16_INF+0x84,0x80000000u);sync54();}
  if(!poll54(G16_INF+0x90,0x80000000u,0))goto reset_mcu;
+ report58.stage=4;
  if(init57())result=passive57(fw57[2],blobs57[2].size);
 reset_mcu:
  wr32(C54_RST,0x88000000u|reset);sync54();dbg_delay_us(500);
